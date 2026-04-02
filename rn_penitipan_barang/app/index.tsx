@@ -1,10 +1,16 @@
 import { useEffect } from 'react';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '../contexts/AuthContext';
-import { View, ActivityIndicator } from 'react-native';
+import { View, ActivityIndicator, useColorScheme } from 'react-native';
+import { useThemeColor } from '../hooks/use-theme-color';
 
 export default function Index() {
   const { user, isLoading } = useAuth();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  
+  const backgroundColor = useThemeColor({}, 'background');
+  const primaryColor = useThemeColor({ light: '#1976D2', dark: '#3B82F6' }, 'tint');
 
   useEffect(() => {
     console.log('Index useEffect - user:', user, 'isLoading:', isLoading);
@@ -36,8 +42,8 @@ export default function Index() {
   if (isLoading) {
     console.log('Still loading...');
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" />
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor }}>
+        <ActivityIndicator size="large" color={primaryColor} />
       </View>
     );
   }

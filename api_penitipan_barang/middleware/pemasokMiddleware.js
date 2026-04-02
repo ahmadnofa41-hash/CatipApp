@@ -8,14 +8,14 @@ const pemasokMiddleware = async (req, res, next) => {
     }
 
     // Ambil data penitip berdasarkan user_id
-    const [penitip] = await db.query('SELECT id FROM penitip WHERE user_id = ?', [req.userId]);
+    const [penitip] = await db.query('SELECT id_penitip FROM penitip WHERE id_user = ?', [req.userId]);
     
     if (penitip.length === 0) {
       return res.status(403).json({ message: 'Profil penitip tidak ditemukan' });
     }
 
     // Simpan penitip_id untuk validasi akses
-    req.pemasokPenitipId = penitip[0].id;
+    req.pemasokPenitipId = penitip[0].id_penitip;
     next();
   } catch (error) {
     res.status(500).json({ message: 'Terjadi kesalahan', error: error.message });

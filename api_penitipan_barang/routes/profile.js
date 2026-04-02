@@ -17,14 +17,14 @@ router.get('/profile-status', auth, async (req, res) => {
       profileComplete = true;
     } else if (role === 'pemasok') {
       requiredProfile = 'penitip';
-      const [penitip] = await db.query('SELECT * FROM penitip WHERE user_id = ?', [userId]);
+      const [penitip] = await db.query('SELECT * FROM penitip WHERE id_user = ?', [userId]);
       if (penitip.length > 0) {
         profileComplete = true;
         profileData = penitip[0];
       }
     } else if (role === 'pelanggan') {
       requiredProfile = 'pelanggan';
-      const [pelanggan] = await db.query('SELECT * FROM pelanggan WHERE user_id = ?', [userId]);
+      const [pelanggan] = await db.query('SELECT * FROM pelanggan WHERE id_user = ?', [userId]);
       if (pelanggan.length > 0) {
         profileComplete = true;
         profileData = pelanggan[0];

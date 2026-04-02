@@ -1,92 +1,61 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, Modal, Animated, Dimensions, TouchableWithoutFeedback } from 'react-native';
+import React from 'react';
+import { Modal, View, Text, TouchableOpacity, StyleSheet, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet } from 'react-native';
-
-const { width: screenWidth } = Dimensions.get('window');
-
-interface AlertButton {
-  text: string;
-  onPress?: () => void;
-  style?: 'default' | 'cancel' | 'destructive';
-}
+import { useThemeColor } from '../hooks/use-theme-color';
 
 interface CustomAlertProps {
   visible: boolean;
   title?: string;
   message?: string;
-  buttons?: AlertButton[];
-  onClose: () => void;
-  type?: 'info' | 'success' | 'error' | 'warning' | 'confirm';
+  type?: 'success' | 'error' | 'warning' | 'info' | 'confirm';
+  buttons?: Array<{
+    text: string;
+    onPress?: () => void;
+    style?: 'default' | 'cancel' | 'destructive';
+  }>;
+  onClose?: () => void;
 }
 
-export default function CustomAlert({ 
-  visible, 
-  title, 
-  message, 
-  buttons = [{ text: 'OK' }], 
+export default function CustomAlert({
+  visible,
+  title = '',
+  message = '',
+  type = 'info',
+  buttons = [{ text: 'OK' }],
   onClose,
-  type = 'info'
 }: CustomAlertProps) {
-  const scaleAnim = useRef(new Animated.Value(0)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (visible) {
-      Animated.parallel([
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          tension: 100,
-          friction: 8,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacityAnim, {
-          toValue: 1,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(scaleAnim, {
-          toValue: 0,
-          duration: 150,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacityAnim, {
-          toValue: 0,
-          duration: 150,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [visible]);
-
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  
+  const backgroundColor = useThemeColor({}, 'surface');
+  const textColor = useThemeColor({}, 'text');
+  const textSubduedColor = useThemeColor({ light: '#6B7280', dark: '#94A3B8' }, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  const primaryColor = useThemeColor({ light: '#2196F3', dark: '#3B82F6' }, 'tint');
+  const overlayColor = isDark ? 'rgba(0, 0, 0, 0.7)' : 'rgba(0, 0, 0, 0.5)';
   const getIconConfig = () => {
     switch (type) {
       case 'success':
-        return { name: 'checkmark-circle', color: '#25D366', size: 50 };
+        return { name: 'checkmark-circle', color: '#10B981' };
       case 'error':
-        return { name: 'close-circle', color: '#DC143C', size: 50 };
+        return { name: 'close-circle', color: '#EF4444' };
       case 'warning':
-        return { name: 'warning', color: '#FF9500', size: 50 };
-      case 'confirm':
-        return { name: 'help-circle', color: '#007AFF', size: 50 };
+        return { name: 'warning', color: '#F59E0B' };
       default:
-        return { name: 'information-circle', color: '#007AFF', size: 50 };
+        return { name: 'information-circle', color: '#3B82F6' };
     }
   };
 
-  const handleButtonPress = (button: AlertButton) => {
-    onClose();
-    setTimeout(() => {
-      if (button.onPress) {
-        button.onPress();
-      }
-    }, 100);
-  };
+  const icon = getIconConfig();
 
-  const iconConfig = getIconConfig();
+  const handleButtonPress = (button: typeof buttons[0]) => {
+    if (button.onPress) {
+      button.onPress();
+    }
+    if (onClose) {
+      onClose();
+    }
+  };
 
   return (
     <Modal
@@ -95,70 +64,43 @@ export default function CustomAlert({
       animationType="none"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <Animated.View style={[styles.overlay, { opacity: opacityAnim }]}>
-          <TouchableWithoutFeedback>
-            <Animated.View
-              style={[
-                styles.container,
-                {
-                  transform: [{ scale: scaleAnim }],
-                },
-              ]}
-            >
-              {/* Icon */}
-              <View style={styles.iconContainer}>
-                <Ionicons 
-                  name={iconConfig.name} 
-                  size={iconConfig.size} 
-                  color={iconConfig.color} 
-                />
-              </View>
+      <View style={[styles.overlay, { backgroundColor: overlayColor }]}>
+        <View style={[styles.alertContainer, { backgroundColor, shadowColor: isDark ? '#000' : '#000' }]}>
+          <View style={styles.iconContainer}>
+            <Ionicons name={icon.name as any} size={48} color={icon.color} />
+          </View>
 
-              {/* Title */}
-              {title && (
-                <Text style={styles.title}>{title}</Text>
-              )}
+          <Text style={[styles.title, { color: textColor }]}>{title}</Text>
+          <Text style={[styles.message, { color: textSubduedColor }]}>{message}</Text>
 
-              {/* Message */}
-              {message && (
-                <Text style={styles.message}>{message}</Text>
-              )}
-
-              {/* Buttons */}
-              <View style={styles.buttonsContainer}>
-                {buttons.map((button, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={[
-                      styles.button,
-                      button.style === 'destructive' && styles.destructiveButton,
-                      button.style === 'cancel' && styles.cancelButton,
-                      buttons.length === 1 && styles.singleButton,
-                      buttons.length === 2 && index === 0 && styles.leftButton,
-                      buttons.length === 2 && index === 1 && styles.rightButton,
-                    ]}
-                    onPress={() => handleButtonPress(button)}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.buttonText,
-                        button.style === 'cancel' && styles.cancelText,
-                        button.style === 'destructive' && styles.destructiveText,
-                        buttons.length === 1 && styles.singleButtonText,
-                        buttons.length === 2 && index === 1 && styles.rightButtonText,
-                      ]}
-                    >
-                      {button.text}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </Animated.View>
-          </TouchableWithoutFeedback>
-        </Animated.View>
-      </TouchableWithoutFeedback>
+          <View style={styles.buttonContainer}>
+            {buttons.map((button, index) => (
+              <TouchableOpacity
+                key={index}
+                style={[
+                  styles.button,
+                  { backgroundColor: primaryColor },
+                  button.style === 'cancel' && [styles.buttonCancel, { backgroundColor: isDark ? '#374151' : '#F3F4F6' }],
+                  button.style === 'destructive' && styles.buttonDestructive,
+                  buttons.length === 1 && styles.buttonSingle,
+                ]}
+                onPress={() => handleButtonPress(button)}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[
+                    styles.buttonText,
+                    button.style === 'cancel' && [styles.buttonTextCancel, { color: isDark ? '#E5E7EB' : '#374151' }],
+                    button.style === 'destructive' && styles.buttonTextDestructive,
+                  ]}
+                >
+                  {button.text}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -166,89 +108,63 @@ export default function CustomAlert({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 40,
+    padding: 20,
   },
-  container: {
-    backgroundColor: 'white',
-    borderRadius: 20,
-    paddingTop: 30,
-    paddingBottom: 20,
-    paddingHorizontal: 25,
-    minWidth: screenWidth * 0.75,
-    maxWidth: screenWidth * 0.9,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 20,
+  alertContainer: {
+    borderRadius: 16,
+    padding: 24,
+    width: '100%',
+    maxWidth: 340,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 8,
   },
   iconContainer: {
-    marginBottom: 20,
+    alignItems: 'center',
+    marginBottom: 16,
   },
   title: {
     fontSize: 18,
-    fontWeight: '600',
-    color: '#1C1C1E',
+    fontWeight: '700',
     textAlign: 'center',
-    marginBottom: 10,
-    lineHeight: 24,
+    marginBottom: 8,
   },
   message: {
-    fontSize: 16,
-    color: '#666',
+    fontSize: 14,
     textAlign: 'center',
-    marginBottom: 25,
-    lineHeight: 22,
+    lineHeight: 20,
+    marginBottom: 24,
   },
-  buttonsContainer: {
+  buttonContainer: {
     flexDirection: 'row',
-    width: '100%',
+    gap: 12,
   },
   button: {
     flex: 1,
     paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    backgroundColor: '#F2F2F7',
-    marginHorizontal: 5,
+    paddingHorizontal: 16,
+    borderRadius: 8,
     alignItems: 'center',
   },
-  singleButton: {
-    backgroundColor: '#25D366',
-    marginHorizontal: 0,
+  buttonSingle: {
+    flex: 1,
   },
-  leftButton: {
-    marginLeft: 0,
+  buttonCancel: {
   },
-  rightButton: {
-    backgroundColor: '#25D366',
-    marginRight: 0,
-  },
-  cancelButton: {
-    backgroundColor: '#F2F2F7',
-  },
-  destructiveButton: {
-    backgroundColor: '#FF3B30',
+  buttonDestructive: {
+    backgroundColor: '#EF4444',
   },
   buttonText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
-    color: '#666',
+    color: '#FFFFFF',
   },
-  singleButtonText: {
-    color: 'white',
+  buttonTextCancel: {
   },
-  rightButtonText: {
-    color: 'white',
-  },
-  cancelText: {
-    color: '#666',
-  },
-  destructiveText: {
-    color: 'white',
+  buttonTextDestructive: {
+    color: '#FFFFFF',
   },
 });

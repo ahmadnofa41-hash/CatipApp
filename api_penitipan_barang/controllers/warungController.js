@@ -6,9 +6,9 @@ exports.getAllWarung = async (req, res) => {
     const [pelanggan] = await db.query(`
       SELECT p.*, u.no_telpon 
       FROM pelanggan p 
-      JOIN user u ON p.user_id = u.id 
+      JOIN user u ON p.id_user = u.id_user 
       WHERE p.status = 'aktif'
-      ORDER BY p.id DESC
+      ORDER BY p.id_pelanggan DESC
     `);
     res.json(pelanggan || []);
   } catch (error) {
@@ -24,8 +24,8 @@ exports.getWarungById = async (req, res) => {
     const [pelanggan] = await db.query(`
       SELECT p.*, u.no_telpon 
       FROM pelanggan p 
-      JOIN user u ON p.user_id = u.id 
-      WHERE p.id = ?
+      JOIN user u ON p.id_user = u.id_user 
+      WHERE p.id_pelanggan = ?
     `, [id]);
     
     if (pelanggan.length === 0) {
@@ -45,7 +45,7 @@ exports.updateWarungLocation = async (req, res) => {
     const { latitude, longitude } = req.body;
     
     await db.query(
-      'UPDATE pelanggan SET latitude = ?, longitude = ? WHERE id = ?',
+      'UPDATE pelanggan SET latitude = ?, longitude = ? WHERE id_pelanggan = ?',
       [latitude, longitude, id]
     );
     
@@ -62,8 +62,8 @@ exports.getWarungByPelanggan = async (req, res) => {
     const [pelanggan] = await db.query(`
       SELECT p.*, u.no_telpon 
       FROM pelanggan p 
-      JOIN user u ON p.user_id = u.id 
-      WHERE p.id = ?
+      JOIN user u ON p.id_user = u.id_user 
+      WHERE p.id_pelanggan = ?
     `, [pelangganId]);
     
     res.json(pelanggan || []);

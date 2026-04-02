@@ -1,291 +1,422 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Alert, ActivityIndicator, TextInput } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useAuth } from '../../contexts/AuthContext';
-import { apiService } from '../../services/api';
-import { pemasokDetailStyles as styles } from '../../styles/pemasokDetailStyles';
+import React, { useState, useEffect } from "react";
+import {
+  View,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  StyleSheet,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { router, useLocalSearchParams } from "expo-router";
+import { useAuth } from "../../contexts/AuthContext";
+import { useAlert } from "../../contexts/AlertContext";
+import { apiService } from "../../services/api";
+import { Text } from "../../components/Text";
+import AdminHeader from "../../components/AdminHeader";
+import { SkeletonDetailPage } from '../../components/SkeletonLoader';
+import { useThemeColor } from '../../hooks/use-theme-color';
 
-export default function RequestDetailScreen() {
+export default function RequestBarangDetailScreen() {
   const { requestId } = useLocalSearchParams();
   const { token } = useAuth();
-  const [requestData, setRequestData] = useState(null);
+  const { showAlert } = useAlert();
+  const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [catatanAdmin, setCatatanAdmin] = useState('');
-  const [isUpdating, setIsUpdating] = useState(false);
+
+  const backgroundColor = useThemeColor({}, 'background');
+  const textColor = useThemeColor({}, 'text');
+  const textSubduedColor = useThemeColor({ light: '#64748B', dark: '#94A3B8' }, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  const surfaceColor = useThemeColor({}, 'surface');
+  const surfaceSubduedColor = useThemeColor({}, 'surfaceSubdued');
+  const primaryColor = useThemeColor({ light: '#2196F3', dark: '#3B82F6' }, 'tint');
 
   useEffect(() => {
-    if (token && requestId) {
-      loadRequestDetail();
-    }
-  }, [token, requestId]);
+    if (requestId && token) loadRequestDetail();
+  }, [requestId, token]);
 
   const loadRequestDetail = async () => {
     try {
       setLoading(true);
-      const data = await apiService.getRequestBarangById(token, requestId);
-      setRequestData(data);
-      setCatatanAdmin(data.catatan_admin || '');
+      const data = await apiService.getRequestBarangById(
+        token,
+        Number(requestId),
+      );
+      setRequest(data);
     } catch (error) {
-      Alert.alert('Error', 'Gagal memuat detail request');
+      showAlert({
+        title: "Error",
+        message: "Gagal memuat detail permintaan",
+        type: "error",
+      });
+      router.back();
     } finally {
       setLoading(false);
     }
   };
 
-  const updateStatus = async (status) => {
-    try {
-      setIsUpdating(true);
-      await apiService.updateRequestBarangStatus(token, requestId, status, catatanAdmin);
-      Alert.alert('Sukses', `Request berhasil ${status}`);
-      loadRequestDetail();
-    } catch (error) {
-      Alert.alert('Error', error.message || 'Gagal update status');
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'pending': return '#FF9800';
-      case 'disetujui': return '#4CAF50';
-      case 'ditolak': return '#f44336';
-      case 'selesai': return '#2196F3';
-      default: return '#666';
-    }
-  };
-
-  const formatDate = (dateString) => {
-    return new Date(dateString).toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  };
-
   const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR'
-    }).format(amount);
+    return `Rp ${Number(amount || 0).toLocaleString("id-ID")}`;
   };
 
-  if (loading) {
+  const getStatusStyle = (status) => {
+    if (!status) return { bg: "#FFF7ED", text: "#C2410C", label: "MENUNGGU" };
+    switch (status) {
+      case "pending":
+        return { bg: "#FFF7ED", text: "#C2410C", label: "MENUNGGU" };
+      case "disetujui":
+        return { bg: "#ECFDF5", text: "#059669", label: "DISETUJUI" };
+      case "ditolak":
+        return { bg: "#FEF2F2", text: "#DC2626", label: "DITOLAK" };
+      case "selesai":
+        return { bg: "#EFF6FF", text: "#1D4ED8", label: "SELESAI" };
+      default:
+        return { bg: "#F8F9FA", text: "#64748B", label: status.toUpperCase() };
+    }
+  };
+
+  if (loading || !request) {
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color="#2196F3" />
-        <Text style={{ marginTop: 10, color: '#666' }}>Memuat detail request...</Text>
+      <View style={[styles.container, { backgroundColor }]}>
+        <AdminHeader
+          title="Detail Permintaan"
+          showBackButton={true}
+          onBackPress={() => router.back()}
+          borderBottom={true}
+        />
+        <SkeletonDetailPage />
       </View>
     );
   }
 
-  if (!requestData) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={24} color="#333" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Detail Request</Text>
-          <View style={{ width: 24 }} />
-        </View>
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <Text style={{ color: '#666' }}>Data request tidak ditemukan</Text>
-        </View>
-      </View>
-    );
-  }
+  const statusStyle = getStatusStyle(request.status);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#333" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Detail Request</Text>
-        <View style={{ width: 24 }} />
-      </View>
+    <View style={[styles.container, { backgroundColor }]}>
+      <AdminHeader
+        title="Detail Permintaan"
+        showBackButton={true}
+        onBackPress={() => router.back()}
+        borderBottom={true}
+      />
 
-      <ScrollView style={styles.scrollContainer}>
-        <View style={styles.profileCard}>
-          <View style={[styles.statusContainer, { backgroundColor: getStatusColor(requestData.status) + '20' }]}>
-            <View style={[styles.statusDot, { backgroundColor: getStatusColor(requestData.status) }]} />
-            <Text style={[styles.statusText, { color: getStatusColor(requestData.status) }]}>
-              {requestData.status.toUpperCase()}
-            </Text>
-          </View>
-          
-          <Text style={styles.profileName}>{requestData.nama_barang}</Text>
-          <Text style={styles.profileRole}>Request #{requestData.id}</Text>
-        </View>
-
-        <View style={styles.infoSection}>
-          <View style={styles.infoItem}>
-            <View style={styles.infoIcon}>
-              <Ionicons name="person" size={20} color="#2196F3" />
-            </View>
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Pelanggan</Text>
-              <Text style={styles.infoValue}>{requestData.pelanggan_nama || requestData.warung_nama}</Text>
-            </View>
-          </View>
-
-          <View style={styles.infoItem}>
-            <View style={styles.infoIcon}>
-              <Ionicons name="cube" size={20} color="#4CAF50" />
-            </View>
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Jumlah Dibutuhkan</Text>
-              <Text style={styles.infoValue}>{requestData.jumlah_dibutuhkan} unit</Text>
-            </View>
-          </View>
-
-          {requestData.harga_estimasi && (
-            <View style={styles.infoItem}>
-              <View style={styles.infoIcon}>
-                <Ionicons name="cash" size={20} color="#FF9800" />
-              </View>
-              <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Harga Estimasi</Text>
-                <Text style={styles.infoValue}>{formatCurrency(requestData.harga_estimasi)}</Text>
-              </View>
-            </View>
-          )}
-
-          {requestData.deskripsi && (
-            <View style={styles.infoItem}>
-              <View style={styles.infoIcon}>
-                <Ionicons name="document-text" size={20} color="#9C27B0" />
-              </View>
-              <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Deskripsi</Text>
-                <Text style={styles.infoValue}>{requestData.deskripsi}</Text>
-              </View>
-            </View>
-          )}
-
-          <View style={[styles.infoItem, styles.infoItemLast]}>
-            <View style={styles.infoIcon}>
-              <Ionicons name="calendar" size={20} color="#607D8B" />
-            </View>
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Tanggal Request</Text>
-              <Text style={styles.infoValue}>{formatDate(requestData.created_at)}</Text>
-            </View>
-          </View>
-        </View>
-
-        {(requestData.status === 'pending' || requestData.status === 'disetujui' || requestData.status === 'ditolak') && (
-          <View style={styles.infoSection}>
-            <Text style={[styles.infoLabel, { marginBottom: 10 }]}>Catatan Admin</Text>
-            <TextInput
-              style={[styles.infoValue, { 
-                borderWidth: 1, 
-                borderColor: '#ddd', 
-                padding: 10, 
-                borderRadius: 8,
-                minHeight: 80,
-                textAlignVertical: 'top'
-              }]}
-              placeholder="Tambahkan catatan..."
-              value={catatanAdmin}
-              onChangeText={setCatatanAdmin}
-              multiline
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 40 }}
+      >
+        <View style={[styles.contentBody, { backgroundColor }]}>
+          <Text style={[styles.sectionLabel, { color: textSubduedColor }]}>INFORMASI PERMINTAAN</Text>
+          <View style={[styles.detailCard, { backgroundColor: surfaceColor, borderColor }]}>
+            <DetailItem
+              icon="storefront-outline"
+              label="Nama Toko"
+              value={request.nama_toko || "-"}
             />
-            
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 15, gap: 10 }}>
-              {requestData.status !== 'pending' && (
-                <TouchableOpacity 
-                  style={[styles.profileCard, { 
-                    flex: 1, 
-                    backgroundColor: '#FF9800', 
-                    padding: 15,
-                    opacity: isUpdating ? 0.7 : 1,
-                    minWidth: '45%'
-                  }]}
-                  onPress={() => updateStatus('pending')}
-                  disabled={isUpdating}
-                >
-                  <Text style={{ color: 'white', textAlign: 'center', fontWeight: 'bold' }}>
-                    {isUpdating ? 'Loading...' : 'Set Pending'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              
-              {requestData.status !== 'disetujui' && (
-                <TouchableOpacity 
-                  style={[styles.profileCard, { 
-                    flex: 1, 
-                    backgroundColor: '#4CAF50', 
-                    padding: 15,
-                    opacity: isUpdating ? 0.7 : 1,
-                    minWidth: '45%'
-                  }]}
-                  onPress={() => updateStatus('disetujui')}
-                  disabled={isUpdating}
-                >
-                  <Text style={{ color: 'white', textAlign: 'center', fontWeight: 'bold' }}>
-                    {isUpdating ? 'Loading...' : 'Setujui'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              
-              {requestData.status !== 'ditolak' && (
-                <TouchableOpacity 
-                  style={[styles.profileCard, { 
-                    flex: 1, 
-                    backgroundColor: '#f44336', 
-                    padding: 15,
-                    opacity: isUpdating ? 0.7 : 1,
-                    minWidth: '45%'
-                  }]}
-                  onPress={() => updateStatus('ditolak')}
-                  disabled={isUpdating}
-                >
-                  <Text style={{ color: 'white', textAlign: 'center', fontWeight: 'bold' }}>
-                    {isUpdating ? 'Loading...' : 'Tolak'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              
-              {requestData.status !== 'selesai' && (
-                <TouchableOpacity 
-                  style={[styles.profileCard, { 
-                    flex: 1, 
-                    backgroundColor: '#2196F3', 
-                    padding: 15,
-                    opacity: isUpdating ? 0.7 : 1,
-                    minWidth: '45%'
-                  }]}
-                  onPress={() => updateStatus('selesai')}
-                  disabled={isUpdating}
-                >
-                  <Text style={{ color: 'white', textAlign: 'center', fontWeight: 'bold' }}>
-                    {isUpdating ? 'Loading...' : 'Selesaikan'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
+            <View style={styles.lineDivider} />
+            <DetailItem
+              icon="person-outline"
+              label="Nama Pelanggan"
+              value={request.pelanggan_nama || "-"}
+            />
+            <View style={styles.lineDivider} />
+            {request.tanggal_request && (
+              <>
+                <View style={styles.lineDivider} />
+                <DetailItem
+                  icon="calendar-outline"
+                  label="Tanggal Permintaan"
+                  value={new Date(request.tanggal_request).toLocaleDateString("id-ID", {
+                    day: "2-digit",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                />
+              </>
+            )}
+            {request.tanggal_pengiriman_diinginkan && (
+              <>
+                <View style={styles.lineDivider} />
+                <DetailItem
+                  icon="calendar-outline"
+                  label="Tanggal Permintaan Pengiriman"
+                  value={new Date(request.tanggal_pengiriman_diinginkan).toLocaleDateString("id-ID", {
+                    day: "2-digit",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                />
+              </>
+            )}
           </View>
-        )}
 
-        {requestData.catatan_admin && (
-          <View style={styles.infoSection}>
-            <View style={styles.infoItem}>
-              <View style={styles.infoIcon}>
-                <Ionicons name="chatbubble" size={20} color="#FF5722" />
+          <Text style={[styles.sectionLabel, { color: textSubduedColor }]}>DETAIL ITEM</Text>
+          <View style={[styles.detailCard, { backgroundColor: surfaceColor, borderColor }]}>
+            {request.items && request.items.length > 0 ? (
+              request.items.map((item, index) => (
+                <View key={`item-${item.id_request_barang_item || index}`}>
+                  {index > 0 && <View style={[styles.lineDivider, { backgroundColor: borderColor }]} />}
+                  <View style={styles.itemRow}>
+                    <View style={styles.itemInfo}>
+                      <Text style={[styles.itemName, { color: textColor }]}>{item.nama_barang}</Text>
+                      <Text style={[styles.itemQty, { color: textSubduedColor }]}>
+                        {item.jumlah_dibutuhkan}x {formatCurrency(item.harga_estimasi || 0)}
+                      </Text>
+                    </View>
+                    <Text style={[styles.itemTotal, { color: textColor }]}>
+                      {formatCurrency((item.jumlah_dibutuhkan || 0) * (item.harga_estimasi || 0))}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            ) : (
+              <Text style={[styles.noItems, { color: textSubduedColor }]}>Tidak ada item</Text>
+            )}
+          </View>
+
+          {request.deskripsi && (
+            <>
+              <Text style={[styles.sectionLabel, { color: textSubduedColor }]}>KETERANGAN / SPESIFIKASI</Text>
+              <View style={[styles.detailCard, { backgroundColor: surfaceColor, borderColor }]}>
+                <DetailItem
+                  icon="document-text-outline"
+                  label="Deskripsi"
+                  value={request.deskripsi}
+                />
               </View>
-              <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Catatan Admin</Text>
-                <Text style={styles.infoValue}>{requestData.catatan_admin}</Text>
+            </>
+          )}
+
+          <Text style={[styles.sectionLabel, { color: textSubduedColor }]}>ESTIMASI BIAYA</Text>
+          <View style={[styles.detailCard, { backgroundColor: surfaceColor, borderColor }]}>
+            <View style={styles.detailItemRow}>
+              <View
+                style={[styles.iconBackground, { backgroundColor: surfaceSubduedColor, borderColor }]}
+              >
+                <Ionicons name="calculator-outline" size={18} color={primaryColor} />
+              </View>
+              <View style={styles.detailTextContent}>
+                <Text style={[styles.itemLabel, { color: textSubduedColor }]}>TOTAL</Text>
+                <Text
+                  style={[styles.itemValue, { fontSize: 18, color: primaryColor }]}
+                >
+                  {formatCurrency(
+                    request.items?.reduce((sum, item) => 
+                      sum + ((item.harga_estimasi || 0) * item.jumlah_dibutuhkan), 0
+                    ) || 0
+                  )}
+                </Text>
               </View>
             </View>
           </View>
-        )}
+
+          {/* Section 4: Catatan Admin - Desain Ulang Profesional */}
+          {request.catatan_admin && (
+            <>
+              <Text style={[styles.sectionLabel, { color: textSubduedColor }]}>TANGGAPAN & CATATAN ADMIN</Text>
+              <View style={[styles.adminMemoCard, { backgroundColor: surfaceColor, borderColor }]}>
+                {/* Header Memo: Memberikan identitas siapa yang berbicara */}
+                <View style={[styles.memoHeader, { backgroundColor: surfaceSubduedColor, borderBottomColor: borderColor }]}>
+                  <View style={styles.adminInfo}>
+                    <View style={[styles.adminAvatar, { backgroundColor: surfaceSubduedColor }]}>
+                      <Ionicons
+                        name="shield-checkmark"
+                        size={16}
+                        color={primaryColor}
+                      />
+                    </View>
+                    <Text style={[styles.adminTitle, { color: textColor }]}>Catatan</Text>
+                  </View>
+                  <Text style={[styles.memoDate, { color: textSubduedColor }]}>
+                    {new Date(request.updated_at).toLocaleDateString("id-ID", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </Text>
+                </View>
+
+                {/* Body Memo: Area khusus teks panjang dengan line-height yang nyaman */}
+                <View style={[styles.memoBody, { backgroundColor: surfaceColor }]}>
+                  <Ionicons
+                    name="quote"
+                    size={20}
+                    color={borderColor}
+                    style={styles.quoteIcon}
+                  />
+                  <Text style={[styles.memoText, { color: textColor }]}>{request.catatan_admin}</Text>
+                </View>
+
+                {/* Footer Aksesori: Memberikan kesan dokumen resmi */}
+                <View style={[styles.memoFooter, { backgroundColor: surfaceSubduedColor }]}></View>
+              </View>
+            </>
+          )}
+        </View>
       </ScrollView>
     </View>
   );
 }
+
+const DetailItem = ({ icon, label, value }) => {
+  const iconBgColor = useThemeColor({}, 'surfaceSubdued');
+  const iconColor = useThemeColor({ light: '#2196F3', dark: '#3B82F6' }, 'tint');
+  const labelColor = useThemeColor({ light: '#64748B', dark: '#94A3B8' }, 'text');
+  const valueColor = useThemeColor({ light: '#1E293B', dark: '#F1F5F9' }, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  
+  return (
+    <View style={styles.detailItemRow}>
+      <View style={[styles.iconBackground, { backgroundColor: iconBgColor, borderColor }]}>
+        <Ionicons name={icon} size={18} color={iconColor} />
+      </View>
+      <View style={styles.detailTextContent}>
+        <Text style={[styles.itemLabel, { color: labelColor }]}>{label}</Text>
+        <Text style={[styles.itemValue, { color: valueColor }]}>{value}</Text>
+      </View>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
+  contentBody: { padding: 16, paddingTop: 10 },
+  sectionLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+    marginBottom: 8,
+    marginLeft: 4,
+    marginTop: 10,
+  },
+  detailCard: {
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    marginBottom: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  detailItemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 16,
+  },
+  iconBackground: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 14,
+    borderWidth: 1,
+  },
+  adminMemoCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 24,
+    overflow: "hidden",
+    // Shadow lebih dalam untuk membedakan dengan kartu data biasa
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  memoHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  adminInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  adminAvatar: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 8,
+  },
+  adminTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  memoDate: {
+    fontSize: 10,
+  },
+  memoBody: {
+    padding: 18,
+    position: "relative",
+  },
+  quoteIcon: {
+    position: "absolute",
+    top: 10,
+    right: 15,
+  },
+  memoText: {
+    fontSize: 14,
+    lineHeight: 22, // Penting agar teks panjang enak dibaca (tidak rapat)
+    textAlign: "left",
+    zIndex: 1,
+  },
+  memoFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  statusIndicator: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#6366F1",
+    marginRight: 8,
+  },
+  footerNote: {
+    fontSize: 10,
+    color: "#94A3B8",
+    fontStyle: "italic",
+  },
+  detailTextContent: { flex: 1 },
+  itemLabel: { fontSize: 11, marginBottom: -1 },
+  itemValue: {
+    fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 20,
+  },
+  lineDivider: { height: 1 },
+  itemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  itemInfo: {
+    flex: 1,
+  },
+  itemName: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  itemQty: {
+    fontSize: 12,
+  },
+  itemTotal: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  noItems: {
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 16,
+  },
+});

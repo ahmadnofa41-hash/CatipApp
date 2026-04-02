@@ -1,9 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, Modal, Animated, Dimensions, TouchableWithoutFeedback, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, Modal, Animated, Dimensions, TouchableWithoutFeedback, Platform, useColorScheme } from 'react-native';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet } from 'react-native';
+import { getActionSheetDimensions, SCREEN_SIZES } from '../utils/responsive';
+import { useThemeColor } from '../hooks/use-theme-color';
 
-const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
+const { height: screenHeight } = Dimensions.get('window');
 
 interface ActionSheetOption {
   title: string;
@@ -20,43 +23,49 @@ interface ActionSheetProps {
 }
 
 export default function ActionSheet({ visible, onClose, options, title }: ActionSheetProps) {
-  const slideAnim = useRef(new Animated.Value(screenHeight)).current;
+  const slideAnim = useRef(new Animated.Value(500)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
+  
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  
+  const backgroundColor = useThemeColor({}, 'surface');
+  const textColor = useThemeColor({}, 'text');
+  const textSubduedColor = useThemeColor({ light: '#64748B', dark: '#94A3B8' }, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  const primaryColor = useThemeColor({ light: '#2196F3', dark: '#3B82F6' }, 'tint');
+  const overlayColor = isDark ? 'rgba(0, 0, 0, 0.7)' : 'rgba(15, 23, 42, 0.6)';
+  const handleColor = useThemeColor({ light: '#E2E8F0', dark: '#475569' }, 'border');
 
-  const ITEM_HEIGHT = 60;
-  const HEADER_HEIGHT = title ? 70 : 30;
-  const CANCEL_HEIGHT = 60;
-  const BOTTOM_PADDING = 40;
-  const TOP_PADDING = 20;
-  const sheetHeight = HEADER_HEIGHT + (options.length * ITEM_HEIGHT) + CANCEL_HEIGHT + BOTTOM_PADDING + TOP_PADDING;
-
-  console.log('ActionSheet render - visible:', visible, 'options:', options.length, 'title:', title);
+  const dimensions = getActionSheetDimensions(options.length, !!title);
+  const sheetHeight = dimensions.height;
 
   useEffect(() => {
     if (visible) {
+      translateY.setValue(0);
       Animated.parallel([
-        Animated.spring(slideAnim, {
-          toValue: screenHeight - sheetHeight,
-          tension: 100,
-          friction: 8,
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 400,
           useNativeDriver: false,
         }),
         Animated.timing(opacityAnim, {
           toValue: 1,
-          duration: 250,
+          duration: 400,
           useNativeDriver: true,
         }),
       ]).start();
     } else {
       Animated.parallel([
         Animated.timing(slideAnim, {
-          toValue: screenHeight,
-          duration: 200,
+          toValue: sheetHeight,
+          duration: 300,
           useNativeDriver: false,
         }),
         Animated.timing(opacityAnim, {
           toValue: 0,
-          duration: 200,
+          duration: 300,
           useNativeDriver: true,
         }),
       ]).start();
@@ -64,12 +73,36 @@ export default function ActionSheet({ visible, onClose, options, title }: Action
   }, [visible, sheetHeight]);
 
   const handleOptionPress = (option: ActionSheetOption) => {
-    console.log('ActionSheet option pressed:', option.title);
     onClose();
-    setTimeout(() => {
-      console.log('Executing option onPress for:', option.title);
-      option.onPress();
-    }, 100);
+    setTimeout(() => option.onPress(), 100);
+  };
+
+  const onGestureEvent = Animated.event(
+    [{ nativeEvent: { translationY: translateY } }],
+    { 
+      useNativeDriver: false,
+      listener: (event) => {
+        const clampedY = Math.max(0, event.nativeEvent.translationY);
+        translateY.setValue(clampedY);
+      }
+    }
+  );
+
+  const onHandlerStateChange = (event: any) => {
+    if (event.nativeEvent.oldState === State.ACTIVE) {
+      const { translationY, velocityY } = event.nativeEvent;
+      const clampedY = Math.max(0, translationY);
+      
+      if (clampedY > 100 || velocityY > 500) {
+        onClose();
+      } else {
+        Animated.timing(translateY, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }).start();
+      }
+    }
   };
 
   return (
@@ -79,65 +112,69 @@ export default function ActionSheet({ visible, onClose, options, title }: Action
       animationType="none"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <Animated.View style={[styles.overlay, { opacity: opacityAnim }]}>
-          <TouchableWithoutFeedback>
-            <Animated.View
-              style={[
-                styles.container,
-                {
-                  transform: [{ translateY: slideAnim }],
-                  height: sheetHeight,
-                },
-              ]}
-            >
-              <View style={styles.handle} />
-              
-              {title && (
-                <View style={styles.titleContainer}>
-                  <Text style={styles.title}>{title}</Text>
-                </View>
-              )}
-              
-              <View style={styles.optionsContainer}>
-                {options.map((option, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={[
-                      styles.option,
-                      index === options.length - 1 && styles.lastOption,
-                      option.destructive && { backgroundColor: '#FFF5F5' }
-                    ]}
-                    onPress={() => handleOptionPress(option)}
-                    activeOpacity={0.7}
-                  >
-                    {option.icon && (
-                      <Ionicons 
-                        name={option.icon} 
-                        size={24} 
-                        color={option.destructive ? '#FF3B30' : '#2196F3'} 
-                        style={styles.optionIcon}
-                      />
-                    )}
-                    <Text 
-                      style={[
-                        styles.optionText,
-                        option.destructive && styles.destructiveText
-                      ]}
-                    >
-                      {option.title}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+      <Animated.View style={[styles.overlay, { opacity: opacityAnim, backgroundColor: overlayColor }]}>
+        <TouchableWithoutFeedback onPress={onClose}>
+          <View style={styles.overlayTouchable} />
+        </TouchableWithoutFeedback>
+        
+        <PanGestureHandler
+          onGestureEvent={onGestureEvent}
+          onHandlerStateChange={onHandlerStateChange}
+        >
+          <Animated.View
+            style={[
+              styles.container,
+              { backgroundColor },
+              {
+                transform: [
+                  { translateY: slideAnim },
+                  { translateY: translateY }
+                ],
+              },
+            ]}
+          >
+            <View style={[styles.handle, { backgroundColor: handleColor }]} />
+            
+            {title && (
+              <View style={[styles.titleContainer, { borderBottomColor: borderColor }]}>
+                <Text style={[styles.title, { color: textSubduedColor }]}>{title}</Text>
               </View>
-              
-              <TouchableOpacity style={styles.cancelButton} onPress={onClose}>
-                <Text style={styles.cancelText}>Batal</Text>
-              </TouchableOpacity>
-            </Animated.View>
-          </TouchableWithoutFeedback>
-        </Animated.View>
-      </TouchableWithoutFeedback>
+            )}
+            
+            <View style={styles.optionsContainer}>
+              {options.map((option, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={[
+                    styles.option,
+                    index === options.length - 1 && styles.lastOption
+                  ]}
+                  onPress={() => handleOptionPress(option)}
+                  activeOpacity={0.7}
+                >
+                  {option.icon && (
+                    <Ionicons 
+                      name={option.icon} 
+                      size={24} 
+                      color={option.destructive ? '#FF3B30' : primaryColor} 
+                      style={styles.optionIcon}
+                    />
+                  )}
+                  <Text 
+                    style={[
+                      styles.optionText,
+                      { color: textColor },
+                      option.destructive && styles.destructiveText
+                    ]}
+                  >
+                    {option.title}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </Animated.View>
+        </PanGestureHandler>
+      </Animated.View>
     </Modal>
   );
 }
@@ -145,86 +182,71 @@ export default function ActionSheet({ visible, onClose, options, title }: Action
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'flex-end',
+  },
+  overlayTouchable: {
+    ...StyleSheet.absoluteFillObject,
   },
   container: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'white',
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
-    paddingTop: 20,
-    paddingBottom: 40,
-    paddingHorizontal: 20,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === 'android' ? 20 : 35,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: -5 },
-    shadowOpacity: 0.25,
-    shadowRadius: 15,
-    elevation: 15,
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 20,
   },
   handle: {
-    width: 40,
-    height: 5,
-    backgroundColor: '#E0E0E0',
-    borderRadius: 3,
+    width: 36,
+    height: 4,
+    borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: 20,
+    marginBottom: 8,
   },
   titleContainer: {
-    paddingVertical: 15,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
     borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
-    marginBottom: 15,
+    marginBottom: 8,
   },
   title: {
-    fontSize: 16,
-    color: '#666',
+    fontSize: 13,
     textAlign: 'center',
-    fontWeight: '600',
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
   },
   optionsContainer: {
-    marginBottom: 15,
+    paddingHorizontal: 12,
   },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 18,
-    paddingHorizontal: 20,
-    borderRadius: 15,
-    marginBottom: 8,
-    backgroundColor: '#F8F9FA',
-    minHeight: 60,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    marginVertical: 2,
   },
   lastOption: {
     marginBottom: 0,
   },
   optionIcon: {
-    marginRight: 15,
-    width: 24,
+    marginRight: 16,
+    width: 22,
     textAlign: 'center',
   },
   optionText: {
-    fontSize: 16,
-    color: '#333',
-    fontWeight: '500',
+    fontSize: 15,
+    fontWeight: '600',
     flex: 1,
   },
   destructiveText: {
-    color: '#FF3B30',
-  },
-  cancelButton: {
-    backgroundColor: '#F0F0F0',
-    borderRadius: 15,
-    paddingVertical: 18,
-    alignItems: 'center',
-    marginTop: 10,
-  },
-  cancelText: {
-    fontSize: 16,
-    color: '#666',
-    fontWeight: '600',
+    color: '#EF4444',
   },
 });

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   StyleSheet,
@@ -13,18 +12,30 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { apiService } from '../services/api';
 import { router } from 'expo-router';
+import { getBottomButtonPadding, SCREEN_SIZES } from '../utils/responsive';
+import BarangPicker from '../components/BarangPicker';
+import { Text } from '../components/Text';
+
+interface Barang {
+  id: number;
+  nama: string;
+  harga: number;
+  stok: number;
+}
+
+const bottomPadding = getBottomButtonPadding();
 
 export default function CreateRequestScreen() {
   const { token, user } = useAuth();
   const [formData, setFormData] = useState({
-    nama_barang: '',
+    barang: null as Barang | null,
     deskripsi: '',
     jumlah_dibutuhkan: '',
     harga_estimasi: '',
   });
   const [loading, setLoading] = useState(false);
 
-  const handleInputChange = (field: string, value: string) => {
+  const handleInputChange = (field: string, value: string | Barang | null) => {
     setFormData(prev => ({
       ...prev,
       [field]: value
@@ -32,8 +43,8 @@ export default function CreateRequestScreen() {
   };
 
   const validateForm = () => {
-    if (!formData.nama_barang.trim()) {
-      Alert.alert('Error', 'Nama barang harus diisi');
+    if (!formData.barang) {
+      Alert.alert('Error', 'Barang harus dipilih');
       return false;
     }
     if (!formData.jumlah_dibutuhkan.trim() || isNaN(Number(formData.jumlah_dibutuhkan))) {
@@ -62,7 +73,8 @@ export default function CreateRequestScreen() {
       
       const requestData = {
         pelanggan_id: pelangganProfile.id,
-        nama_barang: formData.nama_barang.trim(),
+        barang_id: formData.barang!.id,
+        nama_barang: formData.barang!.nama,
         deskripsi: formData.deskripsi.trim() || undefined,
         jumlah_dibutuhkan: parseInt(formData.jumlah_dibutuhkan),
         harga_estimasi: formData.harga_estimasi ? parseFloat(formData.harga_estimasi) : undefined,
@@ -77,7 +89,7 @@ export default function CreateRequestScreen() {
         [
           {
             text: 'OK',
-            onPress: () => router.back()
+            onPress: () => router.push('/my-requests')
           }
         ]
       );
@@ -90,27 +102,25 @@ export default function CreateRequestScreen() {
   };
 
   return (
-    <KeyboardAvoidingView 
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <View style={styles.container}>
       <ScrollView style={styles.scrollView}>
-        <Text style={styles.title}>Request Barang Baru</Text>
+        <Text variant="h3" style={styles.title}>Request Barang Baru</Text>
         
         <View style={styles.form}>
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Nama Barang *</Text>
-            <TextInput
-              style={styles.input}
-              value={formData.nama_barang}
-              onChangeText={(value) => handleInputChange('nama_barang', value)}
-              placeholder="Masukkan nama barang"
-              placeholderTextColor="#999"
+            <Text variant="label" style={styles.label}>Pilih Barang *</Text>
+            <BarangPicker
+              value={formData.barang}
+              onBarangChange={(barang) => handleInputChange('barang', barang)}
+              placeholder="Pilih barang dari daftar"
+              title="Pilih Barang"
+              token={token!}
+              disabled={loading}
             />
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Jumlah Dibutuhkan *</Text>
+            <Text variant="label" style={styles.label}>Jumlah Dibutuhkan *</Text>
             <TextInput
               style={styles.input}
               value={formData.jumlah_dibutuhkan}
@@ -122,7 +132,7 @@ export default function CreateRequestScreen() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Harga Estimasi (Opsional)</Text>
+            <Text variant="label" style={styles.label}>Harga Estimasi (Opsional)</Text>
             <TextInput
               style={styles.input}
               value={formData.harga_estimasi}
@@ -134,7 +144,7 @@ export default function CreateRequestScreen() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Deskripsi (Opsional)</Text>
+            <Text variant="label" style={styles.label}>Deskripsi (Opsional)</Text>
             <TextInput
               style={[styles.input, styles.textArea]}
               value={formData.deskripsi}
@@ -147,18 +157,20 @@ export default function CreateRequestScreen() {
             />
           </View>
 
-          <TouchableOpacity
-            style={[styles.submitButton, loading && styles.disabledButton]}
-            onPress={handleSubmit}
-            disabled={loading}
-          >
-            <Text style={styles.submitButtonText}>
-              {loading ? 'Mengirim...' : 'Kirim Request'}
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.submitButton, loading && styles.disabledButton]}
+              onPress={handleSubmit}
+              disabled={loading}
+            >
+              <Text variant="button" style={styles.submitButtonText}>
+                {loading ? 'Mengirim...' : 'Kirim Request'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -178,7 +190,12 @@ const styles = StyleSheet.create({
     color: '#333',
   },
   form: {
-    padding: 16,
+    flex: 1,
+    paddingHorizontal: SCREEN_SIZES.SMALL ? 15 : 20,
+    paddingTop: 16,
+  },
+  buttonContainer: {
+    ...bottomPadding,
   },
   inputGroup: {
     marginBottom: 16,
@@ -207,7 +224,6 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 8,
     alignItems: 'center',
-    marginTop: 20,
   },
   disabledButton: {
     backgroundColor: '#ccc',

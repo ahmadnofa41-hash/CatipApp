@@ -1,247 +1,389 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, TouchableOpacity, Alert, TextInput } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { View, TouchableOpacity, ScrollView, StyleSheet, RefreshControl, Text, FlatList } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiService } from '../../services/api';
-import { penerimaanStyles as styles } from '../../styles/penerimaanStyles';
-import ActionSheet from '../../components/ActionSheet';
-
-interface RequestBarang {
-  id: number;
-  pelanggan_id: number;
-  nama_barang: string;
-  deskripsi?: string;
-  jumlah_dibutuhkan: number;
-  harga_estimasi?: number;
-  status: 'pending' | 'disetujui' | 'ditolak' | 'selesai';
-  catatan_admin?: string;
-  created_at: string;
-  updated_at: string;
-  pelanggan_nama?: string;
-  warung_nama?: string;
-}
+import { Ionicons } from '@expo/vector-icons';
+import AdminHeader from '../../components/AdminHeader';
+import { SkeletonRequestCard } from '../../components/SkeletonLoader';
+import EmptyState from '../../components/EmptyState';
+import { useThemeColor } from '../../hooks/use-theme-color';
 
 export default function PenerimaanListScreen() {
   const { token } = useAuth();
-  const [requestList, setRequestList] = useState<RequestBarang[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showActionSheet, setShowActionSheet] = useState(false);
-  const [selectedRequest, setSelectedRequest] = useState<RequestBarang | null>(null);
+  const [requests, setRequests] = useState([]);
+  const [filteredRequests, setFilteredRequests] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedStatus, setSelectedStatus] = useState("Semua");
 
-  useEffect(() => {
-    loadRequestBarang();
-  }, []);
+  const backgroundColor = useThemeColor({}, 'background');
+  const textColor = useThemeColor({}, 'text');
+  const textSubduedColor = useThemeColor({ light: '#64748B', dark: '#94A3B8' }, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  const surfaceColor = useThemeColor({}, 'surface');
+  const surfaceSubduedColor = useThemeColor({}, 'surfaceSubdued');
+  const primaryColor = useThemeColor({ light: '#1E88E5', dark: '#3B82F6' }, 'tint');
 
   useFocusEffect(
     React.useCallback(() => {
-      if (token) {
-        loadRequestBarang();
-      }
+      if (token) loadData();
     }, [token])
   );
 
-  const loadRequestBarang = async () => {
+  useEffect(() => {
+    filterRequests();
+  }, [selectedStatus, requests]);
+
+  const filterRequests = () => {
+    if (selectedStatus === "Semua") {
+      setFilteredRequests(requests);
+    } else {
+      const statusMap = {
+        "Draft": "draft",
+        "Pending": "pending",
+        "Proses": "proses",
+        "Dibatalkan": "dibatalkan",
+        "Selesai": "selesai"
+      };
+      const filtered = requests.filter(item => item.status === statusMap[selectedStatus]);
+      setFilteredRequests(filtered);
+    }
+  };
+
+  const loadData = async () => {
     try {
-      if (!token) return;
-      console.log('Loading request barang with token:', token.substring(0, 10) + '...');
+      setIsLoading(true);
       const data = await apiService.getAllRequestBarang(token);
-      console.log('Request barang data received:', data);
-      setRequestList(data);
+      setRequests(data);
     } catch (error) {
-      console.error('Error loading request barang:', error);
-      Alert.alert('Error', 'Gagal memuat data request barang');
+      console.error("Error loading requests:", error);
     } finally {
-      setLoading(false);
+      setIsLoading(false);
     }
   };
 
-  const handleRequestMenu = (request: RequestBarang) => {
-    setSelectedRequest(request);
-    setShowActionSheet(true);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadData();
+    setRefreshing(false);
   };
 
-  const getActionSheetOptions = () => {
-    if (!selectedRequest) return [];
-    
-    const options = [
-      {
-        title: 'View Detail',
-        icon: 'eye',
-        onPress: () => handleViewDetail(selectedRequest)
-      }
-    ];
-
-    // Tambahkan semua status enum
-    const statusOptions = [
-      { status: 'pending', title: 'Set Pending', icon: 'time', color: '#FF9800' },
-      { status: 'disetujui', title: 'Setujui', icon: 'checkmark-circle', color: '#4CAF50' },
-      { status: 'ditolak', title: 'Tolak', icon: 'close-circle', color: '#f44336' },
-      { status: 'selesai', title: 'Selesaikan', icon: 'checkmark-done-circle', color: '#2196F3' }
-    ];
-
-    statusOptions.forEach(statusOption => {
-      if (statusOption.status !== selectedRequest.status) {
-        options.push({
-          title: statusOption.title,
-          icon: statusOption.icon,
-          destructive: statusOption.status === 'ditolak',
-          onPress: () => handleUpdateStatus(selectedRequest, statusOption.status)
-        });
-      }
-    });
-
-    return options;
-  };
-
-  const handleViewDetail = (request: RequestBarang) => {
-    router.push(`/admin/request-detail?requestId=${request.id}`);
-  };
-
-  const handleUpdateStatus = (request: RequestBarang, newStatus: RequestBarang['status']) => {
-    Alert.alert(
-      'Konfirmasi',
-      `${newStatus === 'disetujui' ? 'Setujui' : 'Tolak'} request ${request.nama_barang}?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: newStatus === 'disetujui' ? 'Setujui' : 'Tolak',
-          onPress: () => updateRequestStatus(request.id, newStatus)
-        }
-      ]
-    );
-  };
-
-  const updateRequestStatus = async (requestId: number, status: RequestBarang['status']) => {
-    try {
-      setLoading(true);
-      await apiService.updateRequestBarangStatus(token, requestId, status);
-      Alert.alert('Berhasil', `Request berhasil ${status}`);
-      loadRequestBarang();
-    } catch (error) {
-      Alert.alert('Error', error.message || 'Gagal mengupdate status request');
-    } finally {
-      setLoading(false);
+  const getStatusColor = (status) => {
+    switch (status) {
+      case "draft": return "#9E9E9E";
+      case "pending": return "#FF9800";
+      case "proses": return "#2196F3";
+      case "dibatalkan": return "#F44336";
+      case "selesai": return "#4CAF50";
+      default: return "#999";
     }
   };
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric'
+  const getStatusText = (status) => {
+    switch (status) {
+      case "draft": return "Draft";
+      case "pending": return "Menunggu";
+      case "proses": return "Diproses";
+      case "dibatalkan": return "Dibatalkan";
+      case "selesai": return "Selesai";
+      default: return status;
+    }
+  };
+
+  const formatCurrency = (amount) => {
+    if (!amount || isNaN(amount)) return "Rp0";
+    return new Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      minimumFractionDigits: 0
+    }).format(amount);
+  };
+
+  const formatDate = (dateString) => {
+    if (!dateString) return "-";
+    return new Date(dateString).toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
     });
   };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'pending': return '#FF9800';
-      case 'disetujui': return '#4CAF50';
-      case 'ditolak': return '#f44336';
-      case 'selesai': return '#2196F3';
-      default: return '#9E9E9E';
-    }
-  };
-
-  const getStatusText = (status: string) => {
-    switch (status) {
-      case 'pending': return 'Pending';
-      case 'disetujui': return 'Disetujui';
-      case 'ditolak': return 'Ditolak';
-      case 'selesai': return 'Selesai';
-      default: return 'Unknown';
-    }
-  };
-
-  const filteredRequests = requestList.filter(item => 
-    item.nama_barang?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    item.status?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const renderRequest = ({ item }: { item: RequestBarang }) => (
-    <TouchableOpacity 
-      style={styles.listItem}
-      onPress={() => router.push(`/admin/request-detail?requestId=${item.id}`)}
-      activeOpacity={0.7}
-    >
-      <View style={styles.requestInfo}>
-        <Text style={styles.requestName}>{item.nama_barang}</Text>
-        <Text style={styles.requestDate}>Pelanggan: {item.pelanggan_nama || 'N/A'}</Text>
-        <Text style={styles.requestQuantity}>Jumlah: {item.jumlah_dibutuhkan}</Text>
-      </View>
-      
-      <View style={styles.statusContainer}>
-        <View style={[styles.statusBadge, { 
-          backgroundColor: getStatusColor(item.status) 
-        }]}>
-          <Text style={styles.statusText}>
-            {getStatusText(item.status)}
-          </Text>
-        </View>
-      </View>
-      
-      <TouchableOpacity 
-        style={styles.menuButton} 
-        onPress={(e) => {
-          e.stopPropagation();
-          handleRequestMenu(item);
-        }}
-      >
-        <Ionicons name="ellipsis-vertical" size={20} color="#666" />
-      </TouchableOpacity>
-    </TouchableOpacity>
-  );
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#333" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Request Barang</Text>
-        <View style={{ width: 24 }} />
+    <View style={[styles.container, { backgroundColor }]}>
+      <AdminHeader title="Permintaan" borderBottom={true} />
+
+      <View style={[styles.filterContainer, { backgroundColor }]}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categories}
+        >
+          {["Semua", "Draft", "Pending", "Proses", "Dibatalkan", "Selesai"].map((status) => (
+            <TouchableOpacity
+              key={status}
+              onPress={() => setSelectedStatus(status)}
+              style={[
+                styles.categoryTab,
+                { backgroundColor: surfaceSubduedColor },
+                selectedStatus === status && [styles.categoryTabActive, { backgroundColor: primaryColor + '20' }],
+              ]}
+            >
+              <Text
+                style={[
+                  styles.categoryTabText,
+                  { color: textSubduedColor },
+                  selectedStatus === status && [styles.categoryTabTextActive, { color: primaryColor }],
+                ]}
+              >
+                {status}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
       </View>
 
-      <View style={styles.searchContainer}>
-        <Ionicons name="search" size={20} color="#666" />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Cari nama barang atau status..."
-          value={searchQuery}
-          onChangeText={setSearchQuery}
+      {isLoading ? (
+        <View style={styles.listContainer}>
+          {[1, 2, 3, 4, 5].map((i) => <SkeletonRequestCard key={i} />)}
+        </View>
+      ) : (
+        <FlatList
+          data={filteredRequests}
+          keyExtractor={(item) => item.id_request_barang.toString()}
+          contentContainerStyle={styles.listContainer}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={[styles.card, { backgroundColor: surfaceColor, borderColor }]}
+              onPress={() => router.push(`/admin/request-detail?requestId=${item.id_request_barang}`)}
+              activeOpacity={0.9}
+            >
+              {/* Header: Date & Status */}
+              <View style={styles.cardHeader}>
+                <Text style={[styles.cardDate, { color: textColor }]}>{formatDate(item.created_at)}</Text>
+                <View style={[styles.statusBadge, { backgroundColor: getStatusColor(item.status) + '15' }]}>
+                  <View style={[styles.statusDot, { backgroundColor: getStatusColor(item.status) }]} />
+                  <Text style={[styles.statusText, { color: getStatusColor(item.status) }]}>
+                    {getStatusText(item.status)}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Store & Supplier Section */}
+              <View style={[styles.storeSection, { borderBottomColor: borderColor }]}>
+                <View style={styles.storeRow}>
+                  <Ionicons name="storefront" size={16} color={primaryColor} />
+                  <Text style={[styles.storeName, { color: textColor }]}>{item.nama_toko || "Toko Tidak Diketahui"}</Text>
+                </View>
+                <View style={styles.supplierRow}>
+                  <Text style={[styles.supplierLabel, { color: textSubduedColor }]}>Pemasok:</Text>
+                  <Text style={[styles.supplierValue, { color: textSubduedColor }]}>{item.pemasok_nama || "Default Supplier"}</Text>
+                </View>
+              </View>
+
+              {/* Logistics Info */}
+              <View style={styles.cardInfo}>
+                <View style={[styles.infoLabel, { backgroundColor: surfaceSubduedColor }]}>
+                  <Ionicons name="calendar-outline" size={12} color={textSubduedColor} />
+                  <Text style={[styles.infoValue, { color: textSubduedColor }]}>Req: {formatDate(item.tanggal_request)}</Text>
+                </View>
+                <View style={[styles.infoLabel, { backgroundColor: surfaceSubduedColor }]}>
+                  <Ionicons name="send-outline" size={12} color={textSubduedColor} />
+                  <Text style={[styles.infoValue, { color: textSubduedColor }]}>Kirim: {formatDate(item.tanggal_pengiriman_diinginkan)}</Text>
+                </View>
+              </View>
+
+              {/* Items Summary */}
+              <View style={[styles.cardBody, { borderColor }]}>
+                {item.items?.slice(0, 1).map((barangItem, idx) => (
+                  <Text key={idx} style={[styles.itemName, { color: textColor }]} numberOfLines={1}>
+                    {barangItem.nama_barang} 
+                    <Text style={[styles.itemQty, { color: primaryColor }]}> ({barangItem.jumlah_dibutuhkan} unit)</Text>
+                  </Text>
+                ))}
+                {item.items?.length > 1 && (
+                  <Text style={[styles.moreItemsText, { color: textSubduedColor }]}>
+                    +{item.items.length - 1} produk lainnya
+                  </Text>
+                )}
+              </View>
+
+              {/* Footer: Price */}
+              <View style={styles.cardFooter}>
+                <View>
+                  <Text style={[styles.totalPriceLabel, { color: textSubduedColor }]}>Total</Text>
+                  <Text style={[styles.totalPriceValue, { color: primaryColor }]}>
+                    {formatCurrency(
+                      item.items?.reduce((sum, b) => sum + ((b.harga_estimasi || b.barang_harga || 0) * b.jumlah_dibutuhkan), 0) || 0
+                    )}
+                  </Text>
+                </View>
+                <View style={styles.detailAction}>
+                  <Ionicons name="chevron-forward" size={18} color={primaryColor} />
+                </View>
+              </View>
+            </TouchableOpacity>
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              icon="document-text-outline"
+              title="Belum ada permintaan barang"
+            />
+          }
         />
-      </View>
-
-      <View style={styles.filterContainer}>
-        <Text style={styles.filterTitle}>Request dari Pelanggan</Text>
-      </View>
-
-      <FlatList
-        data={filteredRequests}
-        renderItem={renderRequest}
-        keyExtractor={(item) => item.id.toString()}
-        contentContainerStyle={styles.listContainer}
-        refreshing={loading}
-        onRefresh={loadRequestBarang}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={{ alignItems: 'center', marginTop: 50 }}>
-            <Ionicons name="mail-outline" size={64} color="#ccc" />
-            <Text style={{ color: '#666', marginTop: 10 }}>
-              {searchQuery ? 'Request tidak ditemukan' : 'Belum ada request barang'}
-            </Text>
-          </View>
-        }
-      />
-      
-      <ActionSheet
-        visible={showActionSheet}
-        onClose={() => setShowActionSheet(false)}
-        options={getActionSheetOptions()}
-        title={selectedRequest ? `Request: ${selectedRequest.nama_barang}` : ''}
-      />
+      )}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  filterContainer: {
+    paddingTop: 15,
+    paddingBottom: 13,
+  },
+  categories: {
+    paddingHorizontal: 14,
+  },
+  categoryTab: {
+    marginRight: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  categoryTabActive: {
+    backgroundColor: "#E3F2FD",
+  },
+  categoryTabText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  categoryTabTextActive: {
+    color: "#2196F3",
+  },
+
+  listContainer: { paddingHorizontal: 14 },
+  
+  card: {
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.02,
+    shadowRadius: 10,
+    elevation: 1,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  cardDate: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  storeSection: {
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
+  storeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  storeName: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  supplierRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  supplierLabel: {
+    fontSize: 12,
+  },
+  supplierValue: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  cardInfo: {
+    flexDirection: 'row',
+    marginBottom: 16,
+    gap: 12,
+  },
+  infoLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    gap: 4,
+  },
+  infoValue: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  cardBody: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    paddingVertical: 12,
+    marginBottom: 12,
+  },
+  itemName: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  itemQty: {
+    fontWeight: '700',
+  },
+  moreItemsText: {
+    fontSize: 12,
+    marginTop: 4,
+    fontStyle: 'italic',
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  totalPriceLabel: {
+    fontSize: 11,
+    marginBottom: 2,
+  },
+  totalPriceValue: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  detailAction: {
+    width: 32,
+    height: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});

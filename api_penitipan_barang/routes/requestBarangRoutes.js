@@ -23,6 +23,9 @@ router.put('/:id', authMiddleware, validateProfile, requestBarangController.upda
 // Admin update status request
 router.patch('/:id/status', authMiddleware, requestBarangController.updateStatusRequest);
 
+// Pelanggan cancel request
+router.patch('/:id/cancel', authMiddleware, validateProfile, requestBarangController.cancelRequestBarang);
+
 // Hapus request
 router.delete('/:id', authMiddleware, validateProfile, requestBarangController.deleteRequestBarang);
 

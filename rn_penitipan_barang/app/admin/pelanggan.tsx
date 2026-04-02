@@ -1,37 +1,68 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, TextInput, FlatList, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Platform, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { useAlert } from '../../contexts/AlertContext';
 import { apiService } from '../../services/api';
-import { barangListStyles as styles } from '../../styles/barangListStyles';
+import { useThemeColor } from '../../hooks/use-theme-color';
 import ActionSheet from '../../components/ActionSheet';
+import AdminHeader from '../../components/AdminHeader';
+import LoadingContent from '../../components/LoadingContent';
 import ErrorMessage from '../../components/ErrorMessage';
 import SuccessMessage from '../../components/SuccessMessage';
+import { SkeletonAdminCard } from '../../components/SkeletonLoader';
+import EmptyState from '../../components/EmptyState';
 
 export default function PelangganScreen() {
   const [pelangganList, setPelangganList] = useState([]);
   const [filteredPelanggan, setFilteredPelanggan] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [selectedPelanggan, setSelectedPelanggan] = useState(null);
   const [showActionSheet, setShowActionSheet] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const { token } = useAuth();
+  const { showAlert } = useAlert();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+
+  const backgroundColor = useThemeColor({}, 'background');
+  const textColor = useThemeColor({}, 'text');
+  const textSubduedColor = useThemeColor({ light: '#94A3B8', dark: '#64748B' }, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  const surfaceColor = useThemeColor({}, 'surface');
+  const surfaceSubduedColor = useThemeColor({}, 'surfaceSubdued');
+  const primaryColor = useThemeColor({ light: '#2196F3', dark: '#3B82F6' }, 'tint');
 
   useEffect(() => {
     loadPelanggan();
   }, []);
 
+  useFocusEffect(
+    React.useCallback(() => {
+      if (token) {
+        loadPelanggan();
+      }
+    }, [token])
+  );
+
   useEffect(() => {
     filterPelanggan();
   }, [searchQuery, pelangganList]);
 
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadPelanggan();
+    setRefreshing(false);
+  };
+
   const loadPelanggan = async () => {
     if (!token) return;
-    
+
     try {
       setIsLoading(true);
       setErrorMessage('');
@@ -55,18 +86,71 @@ export default function PelangganScreen() {
     const filtered = pelangganList.filter(pelanggan =>
       pelanggan.nama?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       pelanggan.no_telpon?.includes(searchQuery) ||
-      (pelanggan.warung_nama && pelanggan.warung_nama.toLowerCase().includes(searchQuery.toLowerCase()))
+      (pelanggan.nama_toko && pelanggan.nama_toko.toLowerCase().includes(searchQuery.toLowerCase()))
     );
     setFilteredPelanggan(filtered);
   };
 
+  const extractCityFromAddress = (address) => {
+    if (!address) return 'Alamat belum diatur';
 
+    const parts = address.split(',').map(part => part.trim()).filter(part => {
+      return !/^\d+$/.test(part) && part.toLowerCase() !== 'indonesia';
+    });
+
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const part = parts[i].toLowerCase();
+      if (part.includes('kota') || part.includes('kabupaten') || part.includes('kab.')) {
+        return parts[i]
+          .replace(/^kota\s+/i, '')
+          .replace(/^kabupaten\s+/i, '')
+          .replace(/^kab\.?\s+/i, '');
+      }
+    }
+
+    return parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+  };
+
+
+
+  const handleToggleStatus = async (pelanggan) => {
+    const newStatus = pelanggan.status === 'aktif' ? 'nonaktif' : 'aktif';
+    const actionText = newStatus === 'aktif' ? 'mengaktifkan' : 'menonaktifkan';
+
+    showAlert({
+      title: 'Konfirmasi',
+      message: `Apakah Anda yakin ingin ${actionText} pelanggan ${pelanggan.nama}?`,
+      type: 'confirm',
+      buttons: [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ya',
+          onPress: async () => {
+            try {
+              setErrorMessage('');
+              await apiService.updatePelangganStatus(token, pelanggan.id_pelanggan, newStatus);
+
+              router.push('/admin/pelanggan');
+
+              setTimeout(() => {
+                showAlert({ title: 'Berhasil', message: `Pelanggan berhasil ${newStatus === 'aktif' ? 'diaktifkan' : 'dinonaktifkan'}`, type: 'success' });
+              }, 100);
+            } catch (error) {
+              const message = error.message || `Gagal ${actionText} pelanggan`;
+              setErrorMessage(message);
+            }
+          }
+        }
+      ]
+    });
+  };
 
   const handleDelete = (pelanggan) => {
-    Alert.alert(
-      'Konfirmasi',
-      `Hapus pelanggan ${pelanggan.nama}?`,
-      [
+    showAlert({
+      title: 'Konfirmasi',
+      message: `Hapus pelanggan ${pelanggan.nama}?`,
+      type: 'warning',
+      buttons: [
         { text: 'Batal', style: 'cancel' },
         {
           text: 'Hapus',
@@ -74,11 +158,10 @@ export default function PelangganScreen() {
           onPress: async () => {
             try {
               setErrorMessage('');
-              await apiService.deletePelanggan(token, pelanggan.id);
+              await apiService.deletePelanggan(token, pelanggan.id_pelanggan);
               setSuccessMessage('Pelanggan berhasil dihapus');
               loadPelanggan();
-              
-              // Clear success message after 3 seconds
+
               setTimeout(() => {
                 setSuccessMessage('');
               }, 3000);
@@ -89,7 +172,7 @@ export default function PelangganScreen() {
           }
         }
       ]
-    );
+    });
   };
 
   const handleMenuPress = (pelanggan) => {
@@ -99,20 +182,15 @@ export default function PelangganScreen() {
 
   const getActionSheetOptions = () => {
     if (!selectedPelanggan) return [];
-    
+
     return [
       {
-        title: 'Lihat Detail',
-        icon: 'eye',
-        onPress: () => router.push(`/admin/pelanggan-detail?pelangganId=${selectedPelanggan.user_id || selectedPelanggan.id}`)
-      },
-      {
-        title: 'Edit Pelanggan',
+        title: 'Edit',
         icon: 'create',
-        onPress: () => router.push(`/admin/edit-pelanggan?pelangganId=${selectedPelanggan.user_id || selectedPelanggan.id}`)
+        onPress: () => router.push(`/admin/edit-pelanggan?pelangganId=${selectedPelanggan.id_user || selectedPelanggan.id_pelanggan}`)
       },
       {
-        title: 'Hapus Pelanggan',
+        title: 'Delete',
         icon: 'trash',
         destructive: true,
         onPress: () => handleDelete(selectedPelanggan)
@@ -121,141 +199,285 @@ export default function PelangganScreen() {
   };
 
   const renderPelangganItem = ({ item }) => {
+    const formatDate = (dateString) => {
+      if (!dateString) return "-";
+      return new Date(dateString).toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    };
+
     return (
-      <TouchableOpacity 
-        style={styles.listItem}
-        onPress={() => router.push(`/admin/pelanggan-detail?pelangganId=${item.user_id || item.id}`)}
-        activeOpacity={0.7}
+      <TouchableOpacity
+        style={[styles.card, { backgroundColor: surfaceColor, borderColor }]}
+        onPress={() => router.push(`/admin/pelanggan-detail?pelangganId=${item.id_user || item.id_pelanggan}`)}
+        activeOpacity={0.9}
       >
-        <View style={styles.iconContainer}>
-          <View style={[styles.itemIcon, { backgroundColor: '#4CAF50' }]}>
-            <Ionicons name="people" size={24} color="white" />
-          </View>
-        </View>
-
-        <View style={styles.itemInfo}>
-          <Text style={styles.itemName} numberOfLines={1}>
-            {item.nama || 'Nama belum diisi'}
-          </Text>
-          <Text style={styles.itemStock}>No. Telepon : {item.no_telpon || '-'}</Text>
-          <Text style={styles.itemStock}>
-            {item.warung_nama ? ` ${item.warung_nama}` : 'Alamat : ' + (item.alamat || 'Alamat belum diisi')}
-          </Text>
-        </View>
-
-        <View style={styles.expiryContainer}>
-          <View style={[styles.statusBadge, { 
-            backgroundColor: item.status === 'aktif' ? '#4CAF50' : '#FF5722',
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 12
-          }]}>
-            <Text style={[styles.expiryText, { color: 'white', fontSize: 10 }]}>
-              {item.status || 'aktif'}
+        {/* Header: Store Name & Status */}
+        <View style={styles.cardHeader}>
+          <Text style={[styles.cardDate, { color: textColor }]}>{formatDate(new Date())}</Text>
+          <View style={[styles.statusBadge, { backgroundColor: item.status === 'aktif' ? '#4CAF50' + '15' : '#F44336' + '15' }]}>
+            <View style={[styles.statusDot, { backgroundColor: item.status === 'aktif' ? '#4CAF50' : '#F44336' }]} />
+            <Text style={[styles.statusText, { color: item.status === 'aktif' ? '#4CAF50' : '#F44336' }]}>
+              {item.status?.toUpperCase() || 'AKTIF'}
             </Text>
           </View>
         </View>
 
-        <TouchableOpacity 
-          style={styles.menuButton}
-          onPress={(e) => {
-            e.stopPropagation();
-            handleMenuPress(item);
-          }}
-        >
-          <Ionicons name="ellipsis-vertical" size={20} color="#666" />
-        </TouchableOpacity>
+        {/* Store & Supplier Section */}
+        <View style={[styles.storeSection, { borderBottomColor: borderColor }]}>
+          <View style={styles.storeRow}>
+            <Ionicons name="storefront" size={16} color={primaryColor} />
+            <Text style={[styles.storeName, { color: textColor }]}>{item.nama_toko || "Bukan Pemilik Warung"}</Text>
+          </View>
+          <View style={styles.supplierRow}>
+            <Ionicons name="person" size={14} color={textSubduedColor} />
+            <Text style={[styles.supplierValue, { color: textSubduedColor }]}>{item.nama || 'Nama tidak tersedia'}</Text>
+          </View>
+        </View>
+
+        {/* Contact & Birth Info */}
+        <View style={styles.cardInfo}>
+          <View style={[styles.infoLabel, { backgroundColor: surfaceSubduedColor }]}>
+            <Ionicons name="call-outline" size={12} color={textSubduedColor} />
+            <Text style={[styles.infoValue, { color: textSubduedColor }]}>{item.no_telpon || '-'}</Text>
+          </View>
+          <View style={[styles.infoLabel, { backgroundColor: surfaceSubduedColor }]}>
+            <Ionicons name="calendar-outline" size={12} color={textSubduedColor} />
+            <Text style={[styles.infoValue, { color: textSubduedColor }]}>Lahir: {formatDate(item.tgl_lahir)}</Text>
+          </View>
+        </View>
+
+        {/* Address Section */}
+        <View style={[styles.cardBody, { borderColor }]}>
+          <View style={styles.addressRow}>
+            <Ionicons name="location" size={14} color={textSubduedColor} />
+            <Text style={[styles.addressText, { color: textSubduedColor }]} numberOfLines={1}>
+              {item.alamat || 'Alamat belum diatur'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Footer: Supplier Info */}
+        <View style={styles.cardFooter}>
+          <View>
+            <Text style={[styles.totalPriceLabel, { color: textSubduedColor }]}>Pemasok</Text>
+            <Text style={[styles.totalPriceValue, { color: primaryColor }]}>{item.pemasok_nama || 'Belum ada agen'}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.moreButton}
+            onPress={() => handleMenuPress(item)}
+          >
+            <Ionicons name="ellipsis-vertical" size={16} color={primaryColor} />
+          </TouchableOpacity>
+        </View>
       </TouchableOpacity>
     );
   };
 
-  if (isLoading) {
-    return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color="#4CAF50" />
-        <Text style={{ marginTop: 10, color: '#666' }}>Memuat data pelanggan...</Text>
-      </View>
-    );
-  }
-
   return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#333" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Pelanggan</Text>
-        <TouchableOpacity onPress={() => router.push('/admin/add-pelanggan')}>
-          <Ionicons name="add" size={24} color="#4CAF50" />
-        </TouchableOpacity>
-      </View>
+    <View style={[styles.container, { backgroundColor }]}>
+      <AdminHeader
+        title="Pelanggan"
+        rightIcon="add-circle-outline"
+        rightRoute="/admin/add-pelanggan"
+        borderBottom={true}
+      />
 
       {/* Search */}
-      <View style={[styles.searchContainer, isSearchFocused && styles.searchContainerFocused]}>
-        <Ionicons name="search" size={20} color="#666" />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Cari pelanggan..."
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          onFocus={() => setIsSearchFocused(true)}
-          onBlur={() => setIsSearchFocused(false)}
-        />
+      <View style={[styles.filterContainer, { backgroundColor }]}>
+        <View style={[styles.searchContainer, { backgroundColor: surfaceColor, borderColor }, isSearchFocused && { borderColor: primaryColor }]}>
+          <Ionicons name="search" size={20} color={textSubduedColor} />
+          <TextInput
+            style={[styles.searchInput, { color: textColor }]}
+            placeholder="Cari Pelanggan"
+            placeholderTextColor={textSubduedColor}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onFocus={() => setIsSearchFocused(true)}
+            onBlur={() => setIsSearchFocused(false)}
+          />
+        </View>
       </View>
-      
+
       {/* Error Message */}
       <ErrorMessage message={errorMessage} visible={!!errorMessage} />
-      
+
       {/* Success Message */}
       <SuccessMessage message={successMessage} visible={!!successMessage} />
 
-      {/* List */}
-      <FlatList
-        data={filteredPelanggan}
-        renderItem={renderPelangganItem}
-        keyExtractor={(item) => item.id.toString()}
-        contentContainerStyle={styles.listContainer}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={{ alignItems: 'center', marginTop: 50 }}>
-            {errorMessage ? (
-              <>
-                <Ionicons name="alert-circle-outline" size={64} color="#FF5722" />
-                <Text style={{ color: '#FF5722', marginTop: 10, textAlign: 'center' }}>
-                  Terjadi kesalahan
-                </Text>
-                <TouchableOpacity 
-                  style={{ 
-                    marginTop: 10, 
-                    paddingHorizontal: 20, 
-                    paddingVertical: 8, 
-                    backgroundColor: '#4CAF50', 
-                    borderRadius: 5 
-                  }}
-                  onPress={loadPelanggan}
-                >
-                  <Text style={{ color: 'white', fontSize: 12 }}>Coba Lagi</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
-              <>
-                <Ionicons name="people-outline" size={64} color="#ccc" />
-                <Text style={{ color: '#666', marginTop: 10 }}>
-                  {searchQuery ? 'Pelanggan tidak ditemukan' : 'Belum ada pelanggan'}
-                </Text>
-              </>
-            )}
-          </View>
-        }
-      />
-      
+      {/* Content Area */}
+      {isLoading ? (
+        <View style={styles.listContainer}>
+          {[1, 2, 3, 4, 5].map((i) => <SkeletonAdminCard key={i} />)}
+        </View>
+      ) : (
+        <FlatList
+          data={filteredPelanggan}
+          renderItem={renderPelangganItem}
+          keyExtractor={(item) => item.id_pelanggan.toString()}
+          contentContainerStyle={styles.listContainer}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
+          ListEmptyComponent={
+            <EmptyState
+              icon={"people-outline"}
+              title={searchQuery ? 'Pelanggan tidak ditemukan' : 'Belum ada pelanggan'}
+            />
+          }
+        />
+      )}
+
       <ActionSheet
         visible={showActionSheet}
         onClose={() => setShowActionSheet(false)}
-        title={selectedPelanggan?.nama || 'Menu Pelanggan'}
         options={getActionSheetOptions()}
       />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  filterContainer: {
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginVertical: 13,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  searchInput: {
+    flex: 1,
+    marginLeft: 12,
+    fontSize: 16,
+  },
+  listContainer: {
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+  },
+  card: {
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.02,
+    shadowRadius: 10,
+    elevation: 1,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  cardDate: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  storeSection: {
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
+  storeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  storeName: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  supplierRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  supplierLabel: {
+    fontSize: 12,
+  },
+  supplierValue: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  cardInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  infoLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    gap: 4,
+  },
+  infoValue: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  cardBody: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    paddingVertical: 12,
+    marginBottom: 12,
+  },
+  addressRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  addressText: {
+    fontSize: 12,
+    lineHeight: 18,
+    flex: 1,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  totalPriceLabel: {
+    fontSize: 11,
+    marginBottom: 2,
+  },
+  totalPriceValue: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  moreButton: {
+    padding: 4,
+  },
+});

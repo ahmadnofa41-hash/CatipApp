@@ -1,243 +1,699 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, TextInput, Alert, ActivityIndicator, ScrollView } from 'react-native';
+import {
+  View,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Image,
+  Dimensions,
+  KeyboardAvoidingView,
+  Platform,
+  useColorScheme
+} from 'react-native';
+
+const { width, height } = Dimensions.get('window');
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { apiService } from '../services/api';
-import { StyleSheet } from 'react-native';
+import { useAlertHelpers } from '../hooks/useAlertHelpers';
+import { Text } from '../components/Text';
+import { useThemeColor } from '../hooks/use-theme-color';
 
 export default function ForgotPasswordScreen() {
-  const [no_telpon, setNoTelpon] = useState('');
+  const { showAlert, showSuccessAlert, showErrorAlert } = useAlertHelpers();
+  const [step, setStep] = useState<'email' | 'otp' | 'adminContact'>('email');
+  const [email, setEmail] = useState('');
+  const [otp, setOtp] = useState(['', '', '', '', '', '']);
+  const [adminWhatsApp, setAdminWhatsApp] = useState('081234567890'); // Default admin WA
   const [isLoading, setIsLoading] = useState(false);
   const [focusedInput, setFocusedInput] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  const handleResetPassword = async () => {
-    if (!no_telpon) {
-      Alert.alert('Error', 'Nomor telepon harus diisi');
+  const [countdown, setCountdown] = useState(60);
+  const otpInputs = React.useRef<TextInput[]>([]);
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+
+  const backgroundColor = useThemeColor({}, 'background');
+  const surfaceColor = useThemeColor({}, 'surface');
+  const textColor = useThemeColor({}, 'text');
+  const textSubduedColor = useThemeColor({ light: '#64748B', dark: '#94A3B8' }, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  const inputBgColor = useThemeColor({ light: '#F1F5F9', dark: '#1E293B' }, 'background');
+  const iconColor = useThemeColor({ light: '#94A3B8', dark: '#64748B' }, 'icon');
+  const primaryColor = useThemeColor({ light: '#1976D2', dark: '#3B82F6' }, 'tint');
+  const successColor = useThemeColor({}, 'success');
+  const errorColor = useThemeColor({}, 'danger');
+  const topCircleColor = useThemeColor({ light: '#E0F2FE', dark: '#1E3A8A' }, 'background');
+  const backBtnBg = useThemeColor({ light: '#f8f9fa', dark: '#27272A' }, 'card');
+
+  // Countdown timer untuk resend OTP
+  React.useEffect(() => {
+    if (step === 'otp' && countdown > 0) {
+      const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [step, countdown]);
+
+  const handleSendOTP = async () => {
+    setError('');
+    if (!email) {
+      setError('Alamat email harus diisi');
+      return;
+    }
+
+    // Validasi format email sederhana
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      setError('Format email tidak valid');
       return;
     }
 
     setIsLoading(true);
     try {
-      const response = await apiService.resetPassword(no_telpon);
-      
-      Alert.alert(
-        'Reset Password Berhasil', 
-        `Password Anda telah direset.\n\nPassword baru: ${response.newPassword}\n\n${response.note}`,
-        [
-          {
-            text: 'OK',
-            onPress: () => router.back()
-          }
-        ]
-      );
-    } catch (error) {
-      Alert.alert('Reset Password Gagal', error instanceof Error ? error.message : 'Terjadi kesalahan');
+      const response = await apiService.sendOTPEmail(email);
+
+      // Pindah ke step OTP dulu
+      setStep('otp');
+      setCountdown(60);
+
+      // Baru tampilkan alert
+      showSuccessAlert(`Kode OTP telah dikirim ke ${email}`);
+    } catch (err: any) {
+      setError(err.message || 'Email tidak terdaftar atau gagal mengirim OTP');
     } finally {
       setIsLoading(false);
     }
   };
 
+  const handleVerifyOTP = async () => {
+    setError('');
+    const otpCode = otp.join('');
+
+    if (otpCode.length !== 6) {
+      showErrorAlert('Kode OTP harus diisi lengkap 6 digit');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      await apiService.verifyOTPEmail(email, otpCode);
+      setStep('adminContact');
+    } catch (err: any) {
+      showErrorAlert(err.message || 'Kode OTP salah atau sudah kadaluarsa');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Remove handleResetPassword function since it's no longer needed
+
+  const handleResendOTP = async () => {
+    if (countdown > 0) return;
+
+    setIsLoading(true);
+    try {
+      await apiService.sendOTPEmail(email);
+
+      setCountdown(60);
+      setOtp(['', '', '', '', '', '']);
+
+      showSuccessAlert('Kode OTP baru telah dikirim');
+    } catch (err: any) {
+      showErrorAlert(err.message || 'Gagal mengirim ulang OTP');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleOtpChange = (value: string, index: number) => {
+    if (!/^[0-9]*$/.test(value)) return;
+
+    const newOtp = [...otp];
+    newOtp[index] = value;
+    setOtp(newOtp);
+
+    if (error) setError('');
+
+    // Auto focus next input
+    if (value && index < 5) {
+      otpInputs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyPress = (e: any, index: number) => {
+    if (e.nativeEvent.key === 'Backspace' && !otp[index] && index > 0) {
+      otpInputs.current[index - 1]?.focus();
+    }
+  };
+
   return (
-    <ScrollView 
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={[styles.container, { backgroundColor }]}
     >
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity 
-          style={styles.backButton}
+      <ScrollView
+        contentContainerStyle={styles.contentContainer}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.topCircle, { backgroundColor: topCircleColor }]} />
+
+        {/* Back Button */}
+        <TouchableOpacity
           onPress={() => router.back()}
+          style={[styles.backButtonTop, { backgroundColor: backBtnBg }]}
         >
-          <Ionicons name="arrow-back" size={24} color="#333" />
+          <Ionicons name="chevron-back" size={24} color={primaryColor} />
         </TouchableOpacity>
-      </View>
 
-      {/* Icon */}
-      <View style={styles.iconContainer}>
-        <View style={styles.iconCircle}>
-          <Ionicons name="lock-closed" size={40} color="#4CAF50" />
+        {/* Brand Logo */}
+        <View style={[styles.logoWrapper, { backgroundColor: surfaceColor }]}>
+          <Image
+            source={require('../assets/images/logo-app.jpeg')}
+            style={styles.logoImage}
+          />
+          <Text style={[styles.logoText, { color: textColor }]}>Catip</Text>
         </View>
-      </View>
 
-      {/* Description */}
-      <View style={styles.textContainer}>
-        <Text style={styles.title}>Reset Password Anda</Text>
-        <Text style={styles.description}>
-          Masukkan nomor telepon yang terdaftar untuk mereset password Anda
-        </Text>
-      </View>
+        {/* Content Section */}
+        <View style={styles.mainContent}>
+          {step === 'email' && (
+            <>
+              <View style={styles.illustrationContainer}>
+                <Image
+                  source={require('../assets/images/password-manager.png')}
+                  style={styles.illustrationImage}
+                  resizeMode="contain"
+                />
+              </View>
 
-      {/* Form */}
-      <View style={styles.formContainer}>
-        <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>Nomor Telepon</Text>
-          <View style={[styles.inputWrapper, focusedInput === 'phone' && styles.inputWrapperFocused]}>
-            <Ionicons name="call" size={22} color="#666" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="08xxxxxxxxx"
-              value={no_telpon}
-              onChangeText={setNoTelpon}
-              keyboardType="phone-pad"
-              editable={!isLoading}
-              onFocus={() => setFocusedInput('phone')}
-              onBlur={() => setFocusedInput(null)}
-            />
-          </View>
-        </View>
-      </View>
+              <View style={styles.textContainer}>
+                <Text style={[styles.title, { color: textColor }]}>Lupa Password</Text>
+                <Text style={[styles.subtitle, { color: textSubduedColor }]}>
+                  Masukkan alamat email yang terdaftar. Kami akan mengirimkan kode OTP untuk verifikasi.
+                </Text>
+              </View>
 
-      {/* Reset Button */}
-      <View style={styles.buttonContainer}>
-        <TouchableOpacity 
-          style={[styles.resetButton, isLoading && styles.disabledButton]} 
-          onPress={handleResetPassword}
-          disabled={isLoading}
-        >
-          {isLoading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.resetButtonText}>Reset Password</Text>
+              <View style={styles.formContainer}>
+                <View style={styles.inputGroup}>
+                  <Text variant="label" style={[styles.inputLabel, { color: textSubduedColor }]}>Alamat Email</Text>
+                  <View style={[
+                    styles.inputWrapper,
+                    { backgroundColor: inputBgColor, borderColor },
+                    focusedInput === 'email' && [styles.inputWrapperFocused, { borderColor: primaryColor, backgroundColor: surfaceColor }],
+                    error ? [styles.inputWrapperError, { borderColor: errorColor }] : null
+                  ]}>
+                    <Ionicons name="mail-outline" size={20} color={focusedInput === 'email' ? primaryColor : iconColor} style={styles.inputIcon} />
+                    <TextInput
+                      style={[styles.input, { color: textColor }]}
+                      placeholder="contoh@gmail.com"
+                      placeholderTextColor="#CBD5E1"
+                      value={email}
+                      onChangeText={(val) => {
+                        setEmail(val);
+                        if (error) setError('');
+                      }}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      editable={!isLoading}
+                      onFocus={() => setFocusedInput('email')}
+                      onBlur={() => setFocusedInput(null)}
+                    />
+                  </View>
+                  {error ? <Text style={[styles.errorText, { color: errorColor }]}>{error}</Text> : null}
+                </View>
+              </View>
+
+              <View style={styles.actionContainer}>
+                <TouchableOpacity
+                  style={[styles.nextButton, { backgroundColor: primaryColor, shadowColor: primaryColor }, isLoading && styles.disabledButton]}
+                  onPress={handleSendOTP}
+                  disabled={isLoading}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator color="white" size="small" />
+                  ) : (
+                    <Text style={styles.nextButtonText}>Kirim OTP</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </>
           )}
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+
+          {step === 'otp' && (
+            <>
+              <View style={styles.textContainer}>
+                <Ionicons name="mail-outline" size={60} color={primaryColor} style={{ marginBottom: 20 }} />
+                <Text style={[styles.title, { color: textColor }]}>Masukkan Kode OTP</Text>
+                <Text style={[styles.subtitle, { color: textSubduedColor }]}>
+                  Kode verifikasi telah dikirim ke{'\n'}
+                  <Text style={{ fontWeight: '600', color: textColor }}>{email}</Text>
+                </Text>
+              </View>
+
+              <View style={styles.otpContainer}>
+                {otp.map((digit, index) => (
+                  <TextInput
+                    key={index}
+                    ref={(ref) => {
+                      if (ref) otpInputs.current[index] = ref;
+                    }}
+                    style={[
+                      styles.otpInput,
+                      { backgroundColor: inputBgColor, borderColor, color: textColor },
+                      digit && [styles.otpInputFilled, { borderColor: primaryColor, backgroundColor: surfaceColor }],
+                      error && [styles.otpInputError, { borderColor: errorColor }]
+                    ]}
+                    value={digit}
+                    onChangeText={(value) => handleOtpChange(value, index)}
+                    onKeyPress={(e) => handleOtpKeyPress(e, index)}
+                    keyboardType="number-pad"
+                    maxLength={1}
+                    editable={!isLoading}
+                    selectTextOnFocus
+                  />
+                ))}
+              </View>
+
+              {error ? <Text style={[styles.errorTextCenter, { color: errorColor }]}>{error}</Text> : null}
+
+              <View style={styles.resendContainer}>
+                <Text style={[styles.resendText, { color: textSubduedColor }]}>Tidak menerima kode? </Text>
+                <TouchableOpacity
+                  onPress={handleResendOTP}
+                  disabled={countdown > 0 || isLoading}
+                >
+                  <Text style={[
+                    styles.resendLink,
+                    { color: primaryColor },
+                    (countdown > 0 || isLoading) && styles.resendLinkDisabled
+                  ]}>
+                    {countdown > 0 ? `Kirim ulang (${countdown}s)` : 'Kirim ulang'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => {
+                  setStep('email');
+                  setOtp(['', '', '', '', '', '']);
+                  setError('');
+                }}
+                style={styles.changeNumberButton}
+              >
+                <Text style={[styles.changeNumberText, { color: primaryColor }]}>Ubah Email</Text>
+              </TouchableOpacity>
+
+              <View style={styles.actionContainer}>
+                <TouchableOpacity
+                  style={[styles.nextButton, { backgroundColor: primaryColor, shadowColor: primaryColor }, isLoading && styles.disabledButton]}
+                  onPress={handleVerifyOTP}
+                  disabled={isLoading}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator color="white" size="small" />
+                  ) : (
+                    <Text style={styles.nextButtonText}>Verifikasi</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+
+          {step === 'adminContact' && (
+            <>
+              <View style={styles.textContainer}>
+                <Ionicons name="checkmark-circle" size={60} color={successColor} style={{ marginBottom: 20 }} />
+                <Text style={[styles.title, { color: textColor }]}>OTP Berhasil Diverifikasi</Text>
+                <Text style={[styles.subtitle, { color: textSubduedColor }]}>
+                  Password baru akan dikirim oleh admin melalui WhatsApp. Silakan hubungi admin di nomor berikut:
+                </Text>
+              </View>
+
+              <View style={styles.whatsappContainer}>
+                <View style={[styles.whatsappCard, { backgroundColor: surfaceColor, borderColor, shadowColor: borderColor }]}>
+                  <Ionicons name="logo-whatsapp" size={40} color={successColor} />
+                  <Text style={[styles.whatsappTitle, { color: textColor }]}>Admin WhatsApp</Text>
+                  <Text style={[styles.whatsappNumber, { color: successColor }]}>{adminWhatsApp}</Text>
+
+                  <TouchableOpacity
+                    style={[styles.whatsappButton, { backgroundColor: successColor, shadowColor: successColor }]}
+                    onPress={() => {
+                      const message = encodeURIComponent(`Halo Admin, saya telah memverifikasi OTP untuk reset password. Mohon bantuan untuk mendapatkan password baru. Email: ${email}`);
+                      const whatsappUrl = `whatsapp://send?phone=${adminWhatsApp}&text=${message}`;
+                      // You might want to use Linking.openURL(whatsappUrl) here
+                      console.log('Opening WhatsApp:', whatsappUrl);
+                    }}
+                  >
+                    <Ionicons name="logo-whatsapp" size={20} color="white" />
+                    <Text style={styles.whatsappButtonText}>Hubungi Admin</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.infoContainer}>
+                <View style={styles.infoItem}>
+                  <Ionicons name="information-circle-outline" size={20} color={primaryColor} />
+                  <Text style={[styles.infoText, { color: textSubduedColor }]}>
+                    Admin akan mengirimkan password baru melalui WhatsApp setelah memverifikasi identitas Anda
+                  </Text>
+                </View>
+                <View style={styles.infoItem}>
+                  <Ionicons name="time-outline" size={20} color={primaryColor} />
+                  <Text style={[styles.infoText, { color: textSubduedColor }]}>
+                    Proses ini biasanya memakan waktu 5-10 menit pada jam kerja
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.backToLoginButton, { borderColor: primaryColor }]}
+                onPress={() => router.replace('/login')}
+              >
+                <Text style={[styles.backToLoginText, { color: primaryColor }]}>Kembali ke Login</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+
+        {/* Footer */}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>Butuh bantuan? Hubungi Admin</Text>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
   },
   contentContainer: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 60,
     paddingBottom: 40,
+    alignItems: 'center',
+    paddingTop: 60,
   },
-  header: {
+  topCircle: {
+    position: 'absolute',
+    top: -height * 0.15,
+    right: -width * 0.1,
+    width: width * 0.8,
+    height: width * 0.8,
+    borderRadius: width * 0.4,
+    zIndex: -1,
+  },
+  backButtonTop: {
+    position: 'absolute',
+    top: Platform.OS === 'android' ? 50 : 60,
+    left: 20,
+    zIndex: 10,
+    padding: 8,
+    borderRadius: 20,
+  },
+  logoWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 40,
+    marginTop: 60,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 50,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
   },
-  backButton: {
-    padding: 8,
-    marginRight: 16,
+  logoImage: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
   },
-  headerTitle: {
+  logoText: {
     fontSize: 20,
-    fontWeight: '600',
-    color: '#333',
+    fontWeight: '800',
+    marginLeft: 8,
+    letterSpacing: 0.5,
   },
-  iconContainer: {
+  mainContent: {
+    width: '100%',
     alignItems: 'center',
-    marginBottom: 32,
   },
-  iconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#E8F5E8',
+  illustrationContainer: {
+    width: width,
+    height: height * 0.25,
     justifyContent: 'center',
     alignItems: 'center',
+    marginTop: 20,
+  },
+  illustrationImage: {
+    width: '80%',
+    height: '100%',
   },
   textContainer: {
     alignItems: 'center',
-    marginBottom: 40,
+    marginVertical: 30,
+    paddingHorizontal: 30,
+    width: '100%',
   },
   title: {
     fontSize: 24,
-    fontWeight: 'bold',
-    color: '#333',
+    fontWeight: '800',
     marginBottom: 12,
     textAlign: 'center',
   },
-  description: {
-    fontSize: 16,
-    color: '#666',
+  subtitle: {
+    fontSize: 15,
     textAlign: 'center',
-    lineHeight: 24,
-    paddingHorizontal: 20,
+    lineHeight: 22,
   },
   formContainer: {
-    marginBottom: 32,
+    width: width * 0.9,
+    marginBottom: 15,
   },
   inputGroup: {
-    marginBottom: 20,
+    marginBottom: 16,
   },
   inputLabel: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '600',
-    color: '#333',
     marginBottom: 8,
     marginLeft: 4,
   },
   inputWrapper: {
-    position: 'relative',
-    backgroundColor: 'white',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#5e5e5e',
-    minHeight: 50,
-  },
-  inputWrapperFocused: {
-    borderColor: '#2196F3',
-    borderWidth: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    height: 56,
+    borderWidth: 1.5,
   },
   inputIcon: {
-    position: 'absolute',
-    left: 15,
-    top: '50%',
-    transform: [{ translateY: -10 }],
-    zIndex: 1,
+    marginRight: 12,
   },
   input: {
-    paddingVertical: 18,
-    paddingLeft: 50,
-    paddingRight: 15,
-    fontSize: 18,
-    color: '#5e5e5e',
-    borderWidth: 0,
-    outlineWidth: 0,
-    minHeight: 50,
+    flex: 1,
+    fontSize: 16,
+    color: '#1E293B',
+    height: '100%',
   },
-  buttonContainer: {
-    marginBottom: 24,
+  inputWrapperFocused: {
   },
-  resetButton: {
-    backgroundColor: '#4CAF50',
-    borderRadius: 10,
-    paddingVertical: 16,
+  inputWrapperError: {
+  },
+  errorText: {
+    color: '#EF4444',
+    fontSize: 12,
+    marginTop: 6,
+    marginLeft: 4,
+  },
+  actionContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#4CAF50',
-    shadowOffset: { width: 0, height: 4 },
+    width: width * 0.9,
+    marginTop: 20,
+  },
+  backButton: {
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+  },
+  backButtonText: {
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  nextButton: {
+    paddingHorizontal: 32,
+    paddingVertical: 14,
+    borderRadius: 16,
+    width: width * 0.9,
+    alignItems: 'center',
+    elevation: 8,
     shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  nextButtonText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 16,
   },
   disabledButton: {
-    backgroundColor: '#A5D6A7',
-    shadowOpacity: 0.1,
+    opacity: 0.6,
   },
-  resetButtonText: {
-    color: 'white',
-    fontSize: 16,
+  footer: {
+    marginTop: 40,
+    paddingBottom: 20,
+  },
+  footerText: {
+    fontSize: 12,
+    color: '#94A3B8',
+  },
+  otpContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 10,
+    marginVertical: 30,
+  },
+  otpInput: {
+    width: 50,
+    height: 56,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    textAlign: 'center',
+    fontSize: 24,
     fontWeight: '600',
   },
+  otpInputFilled: {
+  },
+  otpInputError: {
+  },
+  errorTextCenter: {
+    color: '#EF4444',
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: -15,
+    marginBottom: 15,
+  },
+  resendContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  resendText: {
+    color: '#64748B',
+    fontSize: 14,
+  },
+  resendLink: {
+    color: '#1976D2',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  resendLinkDisabled: {
+    color: '#94A3B8',
+  },
+  changeNumberButton: {
+    marginTop: 10,
+    paddingVertical: 12,
+  },
+  changeNumberText: {
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  eyeButton: {
+    padding: 5,
+  },
+  fullButton: {
+    width: width * 0.9,
+    backgroundColor: '#1976D2',
+    height: 56,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 10,
+    elevation: 8,
+    shadowColor: '#1976D2',
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  whatsappContainer: {
+    width: width * 0.9,
+    marginVertical: 20,
+  },
+  whatsappCard: {
+    borderRadius: 20,
+    padding: 24,
+    alignItems: 'center',
+    elevation: 4,
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 2 },
+    borderWidth: 1,
+  },
+  whatsappTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  whatsappNumber: {
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 20,
+    letterSpacing: 1,
+  },
+  whatsappButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 25,
+    elevation: 3,
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  whatsappButtonText: {
+    color: 'white',
+    fontWeight: '700',
+    fontSize: 16,
+    marginLeft: 8,
+  },
   infoContainer: {
-    backgroundColor: '#E3F2FD',
-    borderRadius: 10,
-    padding: 16,
-    borderLeftWidth: 4,
-    borderLeftColor: '#2196F3',
+    width: width * 0.9,
+    marginVertical: 20,
+  },
+  infoItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+    paddingHorizontal: 16,
   },
   infoText: {
+    flex: 1,
     fontSize: 14,
-    color: '#1976D2',
+    color: '#64748B',
     lineHeight: 20,
-    textAlign: 'center',
+    marginLeft: 12,
+  },
+  backToLoginButton: {
+    marginTop: 20,
+    paddingVertical: 16,
+    paddingHorizontal: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    backgroundColor: 'transparent',
+    width: width * 0.9,
+    alignItems: 'center',
+  },
+  backToLoginText: {
+    fontWeight: '700',
+    fontSize: 16,
   },
 });

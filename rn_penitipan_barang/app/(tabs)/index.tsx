@@ -2,10 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { useAuth } from '../../contexts/AuthContext';
 import { router } from 'expo-router';
+import { useThemeColor } from '../../hooks/use-theme-color';
 
 export default function HomeScreen() {
   const { user, token, isLoading } = useAuth();
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+
+  const backgroundColor = useThemeColor({}, 'background');
+  const textColor = useThemeColor({}, 'text');
+  const primaryColor = useThemeColor({ light: '#1976D2', dark: '#3B82F6' }, 'tint');
 
   useEffect(() => {
     checkAuthStatus();
@@ -39,16 +44,16 @@ export default function HomeScreen() {
 
   if (isLoading || isCheckingAuth) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1976D2" />
-        <Text style={styles.loadingText}>Memuat...</Text>
+      <View style={[styles.loadingContainer, { backgroundColor }]}>
+        <ActivityIndicator size="large" color={primaryColor} />
+        <Text style={[styles.loadingText, { color: textColor }]}>Memuat...</Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.errorContainer}>
-      <Text style={styles.errorText}>Role tidak dikenali: {user?.role}</Text>
+    <View style={[styles.errorContainer, { backgroundColor }]}>
+      <Text style={[styles.errorText, { color: textColor }]}>Role tidak dikenali: {user?.role}</Text>
     </View>
   );
 }
@@ -58,23 +63,19 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#f5f5f5',
   },
   loadingText: {
     marginTop: 10,
     fontSize: 16,
-    color: '#666',
   },
   errorContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#f5f5f5',
     padding: 20,
   },
   errorText: {
     fontSize: 16,
-    color: '#666',
     textAlign: 'center',
   },
 });

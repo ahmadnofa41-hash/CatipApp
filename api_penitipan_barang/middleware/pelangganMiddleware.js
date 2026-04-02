@@ -8,14 +8,14 @@ const pelangganMiddleware = async (req, res, next) => {
     }
 
     // Ambil data pelanggan berdasarkan user_id
-    const [pelanggan] = await db.query('SELECT warung_id FROM pelanggan WHERE user_id = ?', [req.userId]);
+    const [pelanggan] = await db.query('SELECT id_pelanggan FROM pelanggan WHERE id_user = ?', [req.userId]);
     
     if (pelanggan.length === 0) {
       return res.status(403).json({ message: 'Profil pelanggan tidak ditemukan' });
     }
 
-    // Simpan warung_id pelanggan untuk validasi akses
-    req.pelangganWarungId = pelanggan[0].warung_id;
+    // Simpan pelanggan_id untuk validasi akses
+    req.pelangganId = pelanggan[0].id_pelanggan;
     next();
   } catch (error) {
     res.status(500).json({ message: 'Terjadi kesalahan', error: error.message });
@@ -25,10 +25,10 @@ const pelangganMiddleware = async (req, res, next) => {
 // Middleware untuk validasi akses warung
 const validateWarungAccess = (req, res, next) => {
   if (req.userRole === 'pelanggan') {
-    const warungId = req.params.warungId || req.params.id;
+    const pelangganId = req.params.pelangganId || req.params.id;
     
-    if (parseInt(warungId) !== req.pelangganWarungId) {
-      return res.status(403).json({ message: 'Akses ditolak. Anda hanya bisa mengakses data warung Anda.' });
+    if (parseInt(pelangganId) !== req.pelangganId) {
+      return res.status(403).json({ message: 'Akses ditolak. Anda hanya bisa mengakses data Anda sendiri.' });
     }
   }
   next();

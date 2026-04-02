@@ -1,29 +1,58 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, TextInput, Alert, ActivityIndicator, ScrollView } from 'react-native';
+import {
+  View,
+  TouchableOpacity,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  ActivityIndicator,
+  StatusBar,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { useAlert } from '../../contexts/AlertContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { apiService } from '../../services/api';
-import { addUserStyles as styles } from '../../styles/addUserStyles';
+import AdminHeader from '../../components/AdminHeader';
+import { Text } from '../../components/Text';
+import { FormInput, FormTextArea } from '../../components/FormInput';
+import MapPicker from '../../components/MapPicker';
+import DatePicker from '../../components/DatePicker';
+import { SkeletonForm } from '../../components/SkeletonLoader';
+import { formatPhoneDisplay, normalizePhoneNumber, validatePhoneNumber } from '../../utils/phoneFormatter';
+import { useThemeColor } from '../../hooks/use-theme-color';
 
 export default function EditPemasokScreen() {
   const { pemasokId } = useLocalSearchParams();
   const { token } = useAuth();
+  const { showAlert } = useAlert();
+  const { isDark } = useTheme();
+  
+  const backgroundColor = useThemeColor({}, 'background');
+  const surfaceColor = useThemeColor({}, 'surface');
+  const textColor = useThemeColor({}, 'text');
+  const borderColor = useThemeColor({}, 'border');
+  const surfaceSubduedColor = useThemeColor({}, 'surfaceSubdued');
+  const primaryColor = useThemeColor({ light: '#2196F3', dark: '#3B82F6' }, 'tint');
   const [formData, setFormData] = useState({
+    no_telpon: '',
+    email: '',
+    password: '',
     nama: '',
     jenis_kelamin: '',
     alamat: '',
     tgl_lahir: '',
-    status: 'aktif'
+    latitude: '',
+    longitude: '',
+    status: 'aktif',
   });
-  const [focusedInput, setFocusedInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
-
-  const genderOptions = [
-    { id: 'laki_laki', label: 'Laki-laki', icon: 'man', color: '#2196F3' },
-    { id: 'perempuan', label: 'Perempuan', icon: 'woman', color: '#f44336' }
-  ];
+  const [errors, setErrors] = useState<{[key: string]: string}>({});
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const [showMapPicker, setShowMapPicker] = useState(false);
 
   useEffect(() => {
     loadPemasokData();
@@ -34,7 +63,6 @@ export default function EditPemasokScreen() {
       setIsLoadingData(true);
       const data = await apiService.getPemasokDetail(token, pemasokId);
       
-      // Format tanggal lahir ke YYYY-MM-DD
       let formattedDate = '';
       if (data.tgl_lahir) {
         const date = new Date(data.tgl_lahir);
@@ -44,218 +72,552 @@ export default function EditPemasokScreen() {
       }
       
       setFormData({
+        no_telpon: data.no_telpon || '',
+        email: data.email || '',
+        password: '',
         nama: data.nama || '',
         jenis_kelamin: data.jenis_kelamin || '',
         alamat: data.alamat || '',
         tgl_lahir: formattedDate,
-        status: data.status || 'aktif'
+        latitude: data.latitude || '',
+        longitude: data.longitude || '',
+        status: data.status || 'aktif',
       });
     } catch (error) {
-      Alert.alert('Error', 'Gagal memuat data pemasok');
+      showAlert({ title: 'Error', message: 'Gagal memuat data pemasok', type: 'error' });
       router.back();
     } finally {
       setIsLoadingData(false);
     }
   };
 
-  const handleInputChange = (field, value) => {
+  const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({
       ...prev,
       [field]: value
     }));
+    if (errors[field]) {
+      setErrors(prev => ({ ...prev, [field]: '' }));
+    }
   };
 
   const validateForm = () => {
-    if (!formData.nama.trim()) {
-      Alert.alert('Error', 'Nama harus diisi');
-      return false;
+    const newErrors: {[key: string]: string} = {};
+    
+    if (!formData.nama.trim()) newErrors.nama = 'Nama harus diisi';
+    if (!formData.jenis_kelamin) newErrors.jenis_kelamin = 'Jenis kelamin harus dipilih';
+    if (!formData.no_telpon.trim()) newErrors.no_telpon = 'Nomor telepon harus diisi';
+    if (!formData.email.trim()) newErrors.email = 'Email harus diisi';
+    if (!formData.alamat.trim()) newErrors.alamat = 'Alamat harus diisi';
+    
+    if (formData.no_telpon.trim() && !validatePhoneNumber(formData.no_telpon)) {
+      newErrors.no_telpon = 'Nomor telepon tidak valid (gunakan 08XXX atau +62XXX)';
     }
-    if (!formData.jenis_kelamin) {
-      Alert.alert('Error', 'Jenis kelamin harus dipilih');
-      return false;
+    
+    if (formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      newErrors.email = 'Format email tidak valid';
     }
-    if (!formData.alamat.trim()) {
-      Alert.alert('Error', 'Alamat harus diisi');
-      return false;
+    
+    if (formData.password.trim() && formData.password.length < 6) {
+      newErrors.password = 'Minimal 6 karakter kombinasi huruf dan angka';
     }
-    return true;
+    
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
   };
 
-  const handleSave = async () => {
+  const handleSubmit = async () => {
     if (!validateForm()) return;
 
-    setIsLoading(true);
+    setLoading(true);
     try {
-      await apiService.updatePemasok(token, pemasokId, formData);
-
-      Alert.alert(
-        'Berhasil',
-        'Data pemasok berhasil diupdate',
-        [
+      const submitData = {
+        ...formData,
+        no_telpon: formData.no_telpon.trim()
+      };
+      await apiService.updatePemasok(token!, pemasokId, submitData);
+      
+      showAlert({
+        title: 'Berhasil',
+        message: 'Data pemasok berhasil diupdate',
+        type: 'success',
+        buttons: [
           {
             text: 'OK',
             onPress: () => router.back()
           }
         ]
-      );
+      });
+      
     } catch (error) {
-      Alert.alert('Error', error.message || 'Gagal mengupdate data pemasok');
+      showAlert({ title: 'Error', message: error.message || 'Gagal mengupdate data pemasok', type: 'error' });
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   };
 
-  const isFormValid = formData.nama && formData.jenis_kelamin && formData.alamat;
+  const handlePhoneChange = (value: string) => {
+    handleInputChange('no_telpon', value);
+  };
 
   if (isLoadingData) {
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color="#2196F3" />
-        <Text style={{ marginTop: 10, color: '#666' }}>Memuat data pemasok...</Text>
+      <View style={[styles.container, { backgroundColor }]}>
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={backgroundColor} translucent={false} />
+        <AdminHeader 
+          title="Edit Pemasok" 
+          showBackButton={true}
+          onBackPress={() => router.back()}
+          borderBottom={true}
+        />
+        <SkeletonForm />
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#333" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Pemasok</Text>
-        <View style={{ width: 24 }} />
-      </View>
+    <View style={[styles.container, { backgroundColor }]}>
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={backgroundColor} translucent={false} />
+      <AdminHeader 
+        title="Edit Pemasok" 
+        showBackButton={true}
+        onBackPress={() => router.back()}
+        borderBottom={true}
+      />
 
-      <ScrollView style={styles.formContainer} showsVerticalScrollIndicator={false}>
-        {/* Avatar Section */}
-        <View style={styles.avatarSection}>
-          <View style={styles.avatarContainer}>
-            <Ionicons name="business" size={40} color="#2196F3" />
-          </View>
-          <Text style={styles.avatarText}>Edit Data Pemasok</Text>
-        </View>
+      <ScrollView 
+        style={styles.scrollContainer}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
+      >
+        <View style={styles.formContainer}>
+          {/* Card Container */}
+          <View style={styles.card}>
+            
+            {/* Nama */}
+            <View style={styles.inputGroup}>
+              <FormInput
+                value={formData.nama}
+                onChangeText={(value) => handleInputChange('nama', value)}
+                placeholder="Ahmad Yani"
+                editable={!loading}
+                error={errors.nama}
+                icon="person-outline"
+                label="Nama Lengkap *"
+              />
+            </View>
 
-        {/* Name Input */}
-        <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>Nama Lengkap</Text>
-          <View style={[
-            styles.inputWrapper,
-            focusedInput === 'nama' && styles.inputWrapperFocused
-          ]}>
-            <Ionicons name="person" size={20} color="#666" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="Masukkan nama lengkap"
-              value={formData.nama}
-              onChangeText={(value) => handleInputChange('nama', value)}
-              onFocus={() => setFocusedInput('nama')}
-              onBlur={() => setFocusedInput('')}
-              editable={!isLoading}
-            />
-          </View>
-        </View>
+            {/* Jenis Kelamin */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.fieldLabel, { color: textColor }]}>Jenis Kelamin *</Text>
+              <View style={styles.genderContainer}>
+                <TouchableOpacity
+                  style={[
+                    styles.genderOption,
+                    { backgroundColor: surfaceSubduedColor, borderColor },
+                    formData.jenis_kelamin === 'laki_laki' && { backgroundColor: isDark ? '#1E3A8A15' : '#E3F2FD', borderColor: primaryColor }
+                  ]}
+                  onPress={() => handleInputChange('jenis_kelamin', 'laki_laki')}
+                  disabled={loading}
+                >
+                  <Ionicons 
+                    name="male" 
+                    size={22} 
+                    color={formData.jenis_kelamin === 'laki_laki' ? primaryColor : (isDark ? '#94A3B8' : '#666')} 
+                  />
+                  <Text style={[
+                    styles.genderText,
+                    { color: isDark ? '#E2E8F0' : '#666666' },
+                    formData.jenis_kelamin === 'laki_laki' && { color: primaryColor, fontWeight: '600' }
+                  ]}>
+                    Laki-laki
+                  </Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity
+                  style={[
+                    styles.genderOption,
+                    { backgroundColor: surfaceSubduedColor, borderColor },
+                    formData.jenis_kelamin === 'perempuan' && { backgroundColor: isDark ? '#1E3A8A15' : '#E3F2FD', borderColor: primaryColor }
+                  ]}
+                  onPress={() => handleInputChange('jenis_kelamin', 'perempuan')}
+                  disabled={loading}
+                >
+                  <Ionicons 
+                    name="female" 
+                    size={22} 
+                    color={formData.jenis_kelamin === 'perempuan' ? primaryColor : (isDark ? '#94A3B8' : '#666')} 
+                  />
+                  <Text style={[
+                    styles.genderText,
+                    { color: isDark ? '#E2E8F0' : '#666666' },
+                    formData.jenis_kelamin === 'perempuan' && { color: primaryColor, fontWeight: '600' }
+                  ]}>
+                    Perempuan
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              {errors.jenis_kelamin && (
+                <Text style={styles.errorText}>{errors.jenis_kelamin}</Text>
+              )}
+            </View>
 
-        {/* Gender Selection */}
-        <View style={styles.roleSection}>
-          <Text style={styles.roleTitle}>Jenis Kelamin</Text>
-          <View style={styles.roleOptions}>
-            {genderOptions.map((gender) => (
-              <TouchableOpacity
-                key={gender.id}
-                style={[
-                  styles.roleOption,
-                  formData.jenis_kelamin === gender.id && styles.roleOptionSelected
-                ]}
-                onPress={() => handleInputChange('jenis_kelamin', gender.id)}
-                disabled={isLoading}
-              >
-                <Ionicons 
-                  name={gender.icon} 
-                  size={24} 
-                  color={formData.jenis_kelamin === gender.id ? gender.color : '#666'} 
-                  style={styles.roleIcon}
+            {/* Telepon */}
+            <View style={styles.inputGroup}>
+              <FormInput
+                value={formData.no_telpon}
+                onChangeText={handlePhoneChange}
+                placeholder="08123456789"
+                keyboardType="phone-pad"
+                editable={!loading}
+                error={errors.no_telpon}
+                icon="call-outline"
+                label="Nomor Telepon *"
+              />
+            </View>
+
+            {/* Email */}
+            <View style={styles.inputGroup}>
+              <FormInput
+                value={formData.email}
+                onChangeText={(value) => handleInputChange('email', value)}
+                placeholder="ahmad@email.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                editable={!loading}
+                error={errors.email}
+                icon="mail-outline"
+                label="Email *"
+              />
+            </View>
+
+            {/* Password */}
+            <View style={styles.inputGroup}>
+              <FormInput
+                value={formData.password}
+                onChangeText={(value) => handleInputChange('password', value)}
+                placeholder="password123"
+                secureTextEntry={!isPasswordVisible}
+                editable={!loading}
+                error={errors.password}
+                icon="lock-closed-outline"
+                rightIcon={isPasswordVisible ? "eye-off-outline" : "eye-outline"}
+                onRightIconPress={() => setIsPasswordVisible(!isPasswordVisible)}
+                label="Password"
+              />
+            </View>
+
+            {/* Tanggal Lahir */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.fieldLabel, { color: textColor }]}>Tanggal Lahir</Text>
+              <View style={[styles.datePickerWrapper, { backgroundColor: surfaceColor, borderColor }]}>
+                <Ionicons name="calendar-outline" size={20} color={isDark ? '#94A3B8' : '#666'} style={styles.dateIcon} />
+                <DatePicker
+                  value={formData.tgl_lahir}
+                  onDateChange={(value) => handleInputChange('tgl_lahir', value)}
+                  placeholder="01 Januari 2026"
+                  disabled={loading}
                 />
-                <Text style={[
-                  styles.roleText,
-                  formData.jenis_kelamin === gender.id && styles.roleTextSelected
-                ]}>
-                  {gender.label}
-                </Text>
+              </View>
+            </View>
+
+            {/* Alamat */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.fieldLabel, { color: textColor }]}>Alamat *</Text>
+              <TouchableOpacity 
+                style={[styles.mapPickerButton, { backgroundColor: surfaceColor, borderColor }]}
+                onPress={() => setShowMapPicker(true)}
+                disabled={loading}
+              >
+                <Ionicons name="map" size={20} color={primaryColor} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.mapPickerLabel, { color: primaryColor }]}>Klik untuk memilih lokasi alamat</Text>
+                  <Text style={[styles.mapPickerValue, { color: textColor }]} numberOfLines={2}>
+                    {formData.alamat || 'Klik untuk memilih lokasi alamat'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={isDark ? '#64748B' : '#999'} />
               </TouchableOpacity>
-            ))}
-          </View>
-        </View>
+              {errors.alamat && (
+                <Text style={styles.errorText}>{errors.alamat}</Text>
+              )}
+            </View>
 
-        {/* Birth Date Input */}
-        <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>Tanggal Lahir</Text>
-          <View style={[
-            styles.inputWrapper,
-            focusedInput === 'tgl_lahir' && styles.inputWrapperFocused
-          ]}>
-            <Ionicons name="calendar" size={20} color="#666" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="YYYY-MM-DD"
-              value={formData.tgl_lahir}
-              onChangeText={(value) => handleInputChange('tgl_lahir', value)}
-              onFocus={() => setFocusedInput('tgl_lahir')}
-              onBlur={() => setFocusedInput('')}
-              editable={!isLoading}
-            />
-          </View>
-        </View>
-
-        {/* Address Input */}
-        <View style={styles.textAreaGroup}>
-          <Text style={styles.inputLabel}>Alamat</Text>
-          <View style={[
-            styles.inputWrapper,
-            focusedInput === 'alamat' && styles.inputWrapperFocused,
-            { minHeight: 80 }
-          ]}>
-            <Ionicons name="location" size={20} color="#666" style={[styles.inputIcon, { top: 25 }]} />
-            <TextInput
-              style={[styles.input, { height: 60, textAlignVertical: 'top', paddingTop: 18 }]}
-              placeholder="Masukkan alamat lengkap"
-              value={formData.alamat}
-              onChangeText={(value) => handleInputChange('alamat', value)}
-              multiline
-              numberOfLines={3}
-              onFocus={() => setFocusedInput('alamat')}
-              onBlur={() => setFocusedInput('')}
-              editable={!isLoading}
-            />
+            {/* Status */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.fieldLabel, { color: textColor }]}>Status</Text>
+              <View style={styles.statusContainer}>
+                <TouchableOpacity
+                  style={[
+                    styles.statusOption,
+                    { backgroundColor: surfaceSubduedColor, borderColor },
+                    formData.status === 'aktif' && { backgroundColor: isDark ? '#064E3B' : '#F0FDF4', borderColor: '#10B981' }
+                  ]}
+                  onPress={() => handleInputChange('status', 'aktif')}
+                  disabled={loading}
+                >
+                  <Ionicons 
+                    name="checkmark-circle" 
+                    size={20} 
+                    color={formData.status === 'aktif' ? '#10B981' : (isDark ? '#94A3B8' : '#666')} 
+                  />
+                  <Text style={[
+                    styles.statusText,
+                    { color: isDark ? '#E2E8F0' : '#666666' },
+                    formData.status === 'aktif' && { color: '#10B981', fontWeight: '600' }
+                  ]}>
+                    Aktif
+                  </Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity
+                  style={[
+                    styles.statusOption,
+                    { backgroundColor: surfaceSubduedColor, borderColor },
+                    formData.status === 'nonaktif' && { backgroundColor: isDark ? '#451A1A' : '#FEF2F2', borderColor: '#EF4444' }
+                  ]}
+                  onPress={() => handleInputChange('status', 'nonaktif')}
+                  disabled={loading}
+                >
+                  <Ionicons 
+                    name="close-circle" 
+                    size={20} 
+                    color={formData.status === 'nonaktif' ? '#EF4444' : (isDark ? '#94A3B8' : '#666')} 
+                  />
+                  <Text style={[
+                    styles.statusText,
+                    { color: isDark ? '#E2E8F0' : '#666666' },
+                    formData.status === 'nonaktif' && { color: '#EF4444', fontWeight: '600' }
+                  ]}>
+                    Nonaktif
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           </View>
         </View>
       </ScrollView>
 
-      {/* Bottom Buttons */}
-      <View style={styles.buttonContainer}>
+      {/* Submit Button */}
+      <View style={[styles.footer, { backgroundColor: surfaceColor }]}>
         <TouchableOpacity
           style={[
-            styles.saveButton,
-            (!isFormValid || isLoading) && styles.saveButtonDisabled
+            styles.submitButton,
+            { backgroundColor: primaryColor },
+            loading && styles.submitButtonDisabled
           ]}
-          onPress={handleSave}
-          disabled={!isFormValid || isLoading}
+          onPress={handleSubmit}
+          disabled={loading}
+          activeOpacity={0.8}
         >
-          {isLoading ? (
-            <ActivityIndicator color="white" />
+          {loading ? (
+            <>
+              <Ionicons name="sync" size={20} color="#FFF" style={styles.loadingIcon} />
+              <Text style={styles.submitButtonText}>Menyimpan...</Text>
+            </>
           ) : (
-            <Text style={styles.saveButtonText}>Update Pemasok</Text>
+            <>
+              <Text style={styles.submitButtonText}>Simpan</Text>
+            </>
           )}
         </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.cancelButton}
-          onPress={() => router.back()}
-          disabled={isLoading}
-        >
-          <Text style={styles.cancelButtonText}>Batal</Text>
-        </TouchableOpacity>
       </View>
+
+      {/* Map Picker Modal */}
+      <MapPicker
+        visible={showMapPicker}
+        initialAddress={formData.alamat}
+        initialLatitude={formData.latitude ? parseFloat(formData.latitude) : undefined}
+        initialLongitude={formData.longitude ? parseFloat(formData.longitude) : undefined}
+        onLocationSelect={(data) => {
+          setFormData(prev => ({
+            ...prev,
+            alamat: data.address,
+            latitude: data.latitude.toString(),
+            longitude: data.longitude.toString(),
+          }));
+          if (errors.alamat) {
+            setErrors(prev => ({ ...prev, alamat: '' }));
+          }
+        }}
+        onClose={() => setShowMapPicker(false)}
+      />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  scrollContainer: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+  },
+  formContainer: {
+    gap: 16,
+  },
+  card: {
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333333',
+    marginBottom: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  inputGroup: {
+    marginBottom: 12,
+  },
+  fieldLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  genderContainer: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  genderOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderRadius: 8,
+  },
+  genderOptionSelected: {
+    backgroundColor: '#E3F2FD',
+    borderColor: '#2196F3',
+  },
+  genderText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  genderTextSelected: {
+    color: '#2196F3',
+    fontWeight: '600',
+  },
+  errorText: {
+    fontSize: 12,
+    color: '#D32F2F',
+    marginTop: 4,
+    marginLeft: 4,
+  },
+  infoCard: {
+    backgroundColor: '#E3F2FD',
+    borderRadius: 8,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  infoText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#1976D2',
+    lineHeight: 18,
+  },
+  footer: {
+    padding: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 1,
+      }
+    })
+  },
+  submitButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  submitButtonDisabled: {
+    opacity: 0.7,
+  },
+  submitButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  loadingIcon: {
+    transform: [{ rotate: '0deg' }],
+  },
+  mapPickerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  mapPickerLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  mapPickerValue: {
+    fontSize: 14,
+    marginTop: 2,
+  },
+  datePickerWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 16,
+  },
+  dateIcon: {
+    marginRight: 8,
+  },
+  statusContainer: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  statusOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderRadius: 8,
+  },
+  statusOptionSelected: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#10B981',
+  },
+  statusText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  statusTextActive: {
+    color: '#10B981',
+    fontWeight: '600',
+  },
+  statusTextInactive: {
+    color: '#EF4444',
+    fontWeight: '600',
+  },
+});

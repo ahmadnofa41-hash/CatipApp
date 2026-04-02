@@ -16,11 +16,11 @@ const validateProfile = async (req, res, next) => {
     // Cek profil berdasarkan role
     if (role === 'pemasok') {
       profileTable = 'penitip';
-      const [penitip] = await db.query('SELECT id FROM penitip WHERE user_id = ?', [userId]);
+      const [penitip] = await db.query('SELECT id_penitip FROM penitip WHERE id_user = ?', [userId]);
       profileExists = penitip.length > 0;
     } else if (role === 'pelanggan') {
       profileTable = 'pelanggan';
-      const [pelanggan] = await db.query('SELECT id FROM pelanggan WHERE user_id = ?', [userId]);
+      const [pelanggan] = await db.query('SELECT id_pelanggan FROM pelanggan WHERE id_user = ?', [userId]);
       profileExists = pelanggan.length > 0;
     }
 
