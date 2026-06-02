@@ -23,7 +23,7 @@ const app = express();
 
 // CORS configuration
 app.use(cors({
-  origin: ['http://localhost:8081', 'http://localhost:3000', 'http://10.251.109.194:8081'],
+  origin: ['http://localhost:8081', 'http://localhost:3000', 'http://10.251.109.194:8081', 'http://localhost:5173', 'http://localhost:5174'],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
   credentials: true
@@ -100,7 +100,7 @@ app.use('/api/map', mapTrackingRoutes);
 app.use('/api/debug', debugRoutes);
 
 app.get('/', (req, res) => {
-  res.json({ 
+  res.json({
     message: 'API Catip - Catat Titipan',
     version: '1.0.0',
     description: 'Backend API untuk aplikasi manajemen penitipan barang'

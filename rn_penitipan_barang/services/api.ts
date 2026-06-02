@@ -14,7 +14,7 @@ const getApiBaseUrl = () => {
       return 'http://localhost:3000/api';
     }
 
-    return 'http://10.251.109.48:3000/api';
+    return 'http://192.168.100.106:3000/api';
   }
   return 'https://your-production-api.com/api';
 };

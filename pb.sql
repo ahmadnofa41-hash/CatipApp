@@ -19,6 +19,20 @@
 CREATE DATABASE IF NOT EXISTS `penitipan_barang` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci */ /*!80016 DEFAULT ENCRYPTION='N' */;
 USE `penitipan_barang`;
 
+-- Data exporting was unselected.
+
+-- Dumping structure for table penitipan_barang.user
+CREATE TABLE IF NOT EXISTS `user` (
+  `id_user` int unsigned NOT NULL AUTO_INCREMENT,
+  `role` enum('admin','pemasok','pelanggan') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
+  `email` varchar(255) DEFAULT NULL,
+  `no_telpon` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
+  `password` varchar(255) NOT NULL,
+  PRIMARY KEY (`id_user`) USING BTREE,
+  UNIQUE KEY `unique_no_telpon` (`no_telpon`),
+  UNIQUE KEY `unique_email` (`email`)
+) ENGINE=InnoDB AUTO_INCREMENT=28 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='tabel untuk menyimpan data pengguna';
+
 -- Dumping structure for table penitipan_barang.barang
 CREATE TABLE IF NOT EXISTS `barang` (
   `id_barang` int unsigned NOT NULL AUTO_INCREMENT,
@@ -51,6 +65,26 @@ CREATE TABLE IF NOT EXISTS `otp_codes` (
 
 -- Data exporting was unselected.
 
+-- Dumping structure for table penitipan_barang.penitip
+CREATE TABLE IF NOT EXISTS `penitip` (
+  `id_penitip` int unsigned NOT NULL AUTO_INCREMENT,
+  `id_user` int unsigned NOT NULL,
+  `nama` varchar(225) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT '',
+  `jenis_kelamin` enum('laki_laki','perempuan') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
+  `alamat` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
+  `status` enum('aktif','nonaktif') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'aktif',
+  `tgl_lahir` date NOT NULL,
+  `latitude` decimal(10,8) DEFAULT NULL,
+  `longitude` decimal(11,8) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT (now()),
+  PRIMARY KEY (`id_penitip`) USING BTREE,
+  UNIQUE KEY `user_id` (`id_user`) USING BTREE,
+  KEY `idx_location` (`latitude`,`longitude`),
+  CONSTRAINT `FK_penitip_user` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`)
+) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='tabel untuk menyimpan data identitas penitip/supplier';
+
+-- Data exporting was unselected.
+
 -- Dumping structure for table penitipan_barang.pelanggan
 CREATE TABLE IF NOT EXISTS `pelanggan` (
   `id_pelanggan` int unsigned NOT NULL AUTO_INCREMENT,
@@ -76,26 +110,6 @@ CREATE TABLE IF NOT EXISTS `pelanggan` (
   CONSTRAINT `FK_owner_warung_user` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`),
   CONSTRAINT `FK_pelanggan_penitip` FOREIGN KEY (`id_penitip`) REFERENCES `penitip` (`id_penitip`)
 ) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Tabel yang berisikan data data si pemilik warung';
-
--- Data exporting was unselected.
-
--- Dumping structure for table penitipan_barang.penitip
-CREATE TABLE IF NOT EXISTS `penitip` (
-  `id_penitip` int unsigned NOT NULL AUTO_INCREMENT,
-  `id_user` int unsigned NOT NULL,
-  `nama` varchar(225) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT '',
-  `jenis_kelamin` enum('laki_laki','perempuan') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `alamat` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `status` enum('aktif','nonaktif') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'aktif',
-  `tgl_lahir` date NOT NULL,
-  `latitude` decimal(10,8) DEFAULT NULL,
-  `longitude` decimal(11,8) DEFAULT NULL,
-  `created_at` timestamp NULL DEFAULT (now()),
-  PRIMARY KEY (`id_penitip`) USING BTREE,
-  UNIQUE KEY `user_id` (`id_user`) USING BTREE,
-  KEY `idx_location` (`latitude`,`longitude`),
-  CONSTRAINT `FK_penitip_user` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`)
-) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='tabel untuk menyimpan data identitas penitip/supplier';
 
 -- Data exporting was unselected.
 
@@ -170,20 +184,6 @@ CREATE TABLE IF NOT EXISTS `transaksi_items` (
   CONSTRAINT `FK__barang` FOREIGN KEY (`id_barang`) REFERENCES `barang` (`id_barang`),
   CONSTRAINT `FK_transaksi_items_transaksi` FOREIGN KEY (`id_transaksi`) REFERENCES `transaksi` (`id_transaksi`) ON DELETE CASCADE
 ) ENGINE=InnoDB AUTO_INCREMENT=41 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Untuk detail transaksi';
-
--- Data exporting was unselected.
-
--- Dumping structure for table penitipan_barang.user
-CREATE TABLE IF NOT EXISTS `user` (
-  `id_user` int unsigned NOT NULL AUTO_INCREMENT,
-  `role` enum('admin','pemasok','pelanggan') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `email` varchar(255) DEFAULT NULL,
-  `no_telpon` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `password` varchar(255) NOT NULL,
-  PRIMARY KEY (`id_user`) USING BTREE,
-  UNIQUE KEY `unique_no_telpon` (`no_telpon`),
-  UNIQUE KEY `unique_email` (`email`)
-) ENGINE=InnoDB AUTO_INCREMENT=28 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='tabel untuk menyimpan data pengguna';
 
 -- Data exporting was unselected.
 

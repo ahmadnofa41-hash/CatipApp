@@ -89,8 +89,19 @@ exports.login = async (req, res) => {
 
 exports.getAllUsers = async (req, res) => {
   try {
-    const [users] = await db.query('SELECT id_user, no_telpon, role FROM user WHERE role != "admin"');
+    const [users] = await db.query('SELECT id_user, no_telpon, role, created_at FROM user WHERE role != "admin"');
     res.json(users);
+  } catch (error) {
+    res.status(500).json({ message: 'Terjadi kesalahan', error: error.message });
+  }
+};
+
+exports.getUserById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [users] = await db.query('SELECT id_user, no_telpon, role, created_at FROM user WHERE id_user = ? AND role != "admin"', [id]);
+    if (users.length === 0) return res.status(404).json({ message: 'User tidak ditemukan' });
+    res.json(users[0]);
   } catch (error) {
     res.status(500).json({ message: 'Terjadi kesalahan', error: error.message });
   }

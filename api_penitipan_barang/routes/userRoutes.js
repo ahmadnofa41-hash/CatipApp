@@ -11,6 +11,7 @@ router.post('/send-otp', userController.sendOTP);
 router.post('/verify-otp', userController.verifyOTP);
 router.post('/reset-password-otp', userController.resetPasswordWithOTP);
 router.get('/', authMiddleware, adminMiddleware, userController.getAllUsers);
+router.get('/:id', authMiddleware, adminMiddleware, userController.getUserById);
 router.put('/:id', authMiddleware, adminMiddleware, userController.updateUser);
 router.delete('/:id', authMiddleware, adminMiddleware, userController.deleteUser);
 
